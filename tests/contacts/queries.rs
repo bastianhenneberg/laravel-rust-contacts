@@ -2,7 +2,9 @@
 
 use laravel::db::Driver;
 use laravel::testing::prelude::*;
-use laravel_rust_contacts::{WrittenAffiliation, WrittenContact, affiliate, delete, find_many, merge, search, update};
+use laravel_rust_contacts::{
+    WrittenAffiliation, WrittenContact, affiliate, delete, find_many, merge, search, unaffiliate, update,
+};
 
 use crate::common::{self, ada, added, email, organization, person, recording};
 
@@ -124,6 +126,21 @@ async fn a_place_locks_both_contacts_before_it_reads_or_writes(_app: Application
     let statements = recording();
 
     affiliate(ada.id, engines.id, WrittenAffiliation::default()).await?;
+
+    assert_locked_before_anything_else(&statements.lock().unwrap(), 2);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_removal_from_an_organization_locks_both_contacts_before_it_reads_or_writes(
+    _app: Application,
+) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let ada = added(person("Ada", "Lovelace")).await?;
+    affiliate(ada.id, engines.id, WrittenAffiliation::default()).await?;
+    let statements = recording();
+
+    unaffiliate(ada.id, engines.id).await?;
 
     assert_locked_before_anything_else(&statements.lock().unwrap(), 2);
     Ok(())
