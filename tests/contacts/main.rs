@@ -3,6 +3,7 @@
 mod common;
 mod queries;
 mod reading;
+mod regressions;
 mod schema;
 mod searching;
 mod writing;
