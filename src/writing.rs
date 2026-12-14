@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use laravel::db::{self, Values, col, values};
+use laravel::db::{self, Driver, Values, col, values};
 use laravel::errors::Status;
 
 use crate::events::{ContactCreated, ContactDeleted, ContactUpdated, DeletingContact};
@@ -169,6 +169,15 @@ pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
 
 /// The contact `id` locked against other changes until the transaction ends, when it is still at `seen_version`.
 async fn locked(id: ContactId, seen_version: i64) -> laravel::Result<Contact> {
+    // SQLite has no row locks and ignores `for update`, and a transaction that reads first and writes later is
+    // canceled when another wrote in between. A write that changes nothing takes the database's lock first, waiting
+    // for it as long as the busy timeout allows.
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        db::table("contacts")
+            .filter(col("id").eq(id))
+            .update(values! { version: col("version") })
+            .await?;
+    }
     let contact = with_channels().lock_for_update().find_or_fail(id).await?;
     if contact.version != seen_version {
         return Err(Stale {

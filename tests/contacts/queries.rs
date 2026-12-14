@@ -45,7 +45,8 @@ async fn a_page_of_a_search_takes_a_count_and_one_query_per_table(_app: Applicat
 }
 
 /// The statements of one change, from the transaction's beginning to its end, checked for the order the package
-/// keeps: the contact's row is locked by the first statement that reads it, before anything is written.
+/// keeps: the first statement locks the contact's row, before anything is read or written. SQLite, which has no row
+/// locks and ignores `for update`, takes the database's lock with a write that changes nothing.
 fn assert_locked_before_anything_else(statements: &[(Driver, String)]) {
     let begin = statements
         .iter()
@@ -54,18 +55,20 @@ fn assert_locked_before_anything_else(statements: &[(Driver, String)]) {
         })
         .unwrap_or_else(|| panic!("no transaction: {statements:#?}"));
     let (driver, first) = &statements[begin + 1];
-    assert!(
-        first.starts_with("select") && (first.contains("from \"contacts\"") || first.contains("from `contacts`")),
-        "{first}"
-    );
-    if *driver != Driver::Sqlite {
+    let reads_contacts = |sql: &str| sql.contains("\"contacts\"") || sql.contains("`contacts`");
+    if *driver == Driver::Sqlite {
+        assert!(first.starts_with("update") && reads_contacts(first), "{first}");
+        let (_, second) = &statements[begin + 2];
+        assert!(second.starts_with("select") && reads_contacts(second), "{second}");
+    } else {
+        assert!(first.starts_with("select") && reads_contacts(first), "{first}");
         assert!(first.contains("for update"), "{first}");
     }
     let commit = statements
         .iter()
         .rposition(|(_, sql)| sql.starts_with("commit") || sql.starts_with("release savepoint"))
         .unwrap_or_else(|| panic!("no commit: {statements:#?}"));
-    let writes = statements[begin..commit]
+    let writes = statements[begin + 2..commit]
         .iter()
         .filter(|(_, sql)| sql.starts_with("update") || sql.starts_with("delete") || sql.starts_with("insert"));
     assert!(writes.count() > 0, "{statements:#?}");
