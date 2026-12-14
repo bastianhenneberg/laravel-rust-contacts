@@ -161,7 +161,8 @@ routing.web(|route| {
 
 Every route answers in the same order: `404` while the address book is switched off, a guest turned away as the
 framework's `Authenticate` does, `403` to someone who may not, `404` for a contact that isn't there, and only then
-`422` with each message under its field. A change made on an older version answers `409` with `message` and the
+`422` with each message under its field. Only `GET /contacts/{contact}` follows the key of a merged contact to the
+one it went into; every other route answers `404` for it, so that nothing changes a contact the client didn't mean. A change made on an older version answers `409` with `message` and the
 contact as it is now under `current`; a refusal of the application, such as `DeletionRefused`, `409` with its reason.
 A body may be at most 256 KiB.
 

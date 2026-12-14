@@ -167,7 +167,9 @@ routing.web(|route| {
 
 Jede Route antwortet in derselben Reihenfolge: `404`, solange das Adressbuch ausgeschaltet ist, ein Gast abgewiesen wie
 von `Authenticate` des Frameworks, `403` für jemanden, der nicht darf, `404` für einen Kontakt, den es nicht gibt, und
-erst dann `422` mit jeder Meldung unter ihrem Feld. Eine Änderung auf einer älteren Version antwortet `409` mit
+erst dann `422` mit jeder Meldung unter ihrem Feld. Nur `GET /contacts/{contact}` folgt dem Schlüssel eines
+zusammengeführten Kontakts zu dem, in den er ging; jede andere Route antwortet dafür `404`, damit nichts einen
+Kontakt ändert, den der Client nicht meinte. Eine Änderung auf einer älteren Version antwortet `409` mit
 `message` und dem Kontakt, wie er jetzt ist, unter `current`; eine Absage der Anwendung, etwa `DeletionRefused`, `409`
 mit ihrem Grund. Ein Body darf höchstens 256 KiB groß sein.
 

@@ -364,6 +364,25 @@ async fn a_contact_is_shown_with_its_links_also_by_a_merged_key(app: Application
 }
 
 #[laravel::test(app = common::create_app)]
+async fn only_showing_a_contact_follows_a_merged_key(app: Application) -> laravel::Result<()> {
+    let admin = User::admin().await?;
+    let lovelace = added(ada()).await?;
+    let king = added(person("Ada", "King")).await?;
+    laravel_rust_contacts::merge(king.seen(), lovelace.seen()).await?;
+    let shown = format!("/crm/contacts/{}", king.id);
+
+    for (method, path, _, body) in every_route(king.id, lovelace.id) {
+        if !path.starts_with(&shown) || (method == "GET" && path == shown) {
+            continue;
+        }
+        let response = send(&app, method, &path, Some(&admin), body).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+    }
+    assert_eq!(find(lovelace.id).await?.map(|lovelace| lovelace.version), Some(2));
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
 async fn a_contact_is_changed_on_the_version_it_was_read(app: Application) -> laravel::Result<()> {
     let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let lovelace = added(ada()).await?;

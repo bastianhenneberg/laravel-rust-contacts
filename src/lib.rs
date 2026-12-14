@@ -117,7 +117,8 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// Before anything else, a route answers `404` while the address book is [switched off](address_book), turns a guest
 /// away as the framework's `Authenticate` does, and answers `403` to someone who may not do what it does, as
 /// [`ContactsUser::may`] says; then `404` for a contact that isn't there, and only then `422` for input that doesn't
-/// pass. A body may be at most 256 KiB.
+/// pass. Only showing a contact follows the key of a merged contact to the one it went into; every other route answers
+/// `404` for it, so that nothing changes a contact the client didn't mean. A body may be at most 256 KiB.
 ///
 /// ```ignore
 /// routing.web(|route| {
