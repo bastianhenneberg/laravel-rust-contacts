@@ -54,9 +54,9 @@ impl EmailAddress {
         if !is_local_part(local) {
             return Err(ParseError::EmailAddress);
         }
-        let ascii_domain = idna::domain_to_ascii_strict(domain)
-            .ok()
-            .ok_or(ParseError::EmailAddress)?;
+        let Ok(ascii_domain) = idna::domain_to_ascii_strict(domain) else {
+            return Err(ParseError::EmailAddress);
+        };
         if local.len() + 1 + ascii_domain.len() > 254 {
             return Err(ParseError::EmailAddress);
         }

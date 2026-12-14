@@ -31,10 +31,9 @@ impl CountryCode {
     /// alpha-3 code `DEU`.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let code = text.trim().to_ascii_uppercase();
-        let at = ASSIGNED
-            .binary_search(&code.as_str())
-            .ok()
-            .ok_or(ParseError::CountryCode)?;
+        let Ok(at) = ASSIGNED.binary_search(&code.as_str()) else {
+            return Err(ParseError::CountryCode);
+        };
         Ok(Self(ASSIGNED[at]))
     }
 
