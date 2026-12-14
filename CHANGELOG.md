@@ -3,6 +3,18 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.1.1 – 2026-12-14
+
+### Fixed
+
+- An MCP tool that changes a contact locks the contacts it names before it asks the application who may do it. It
+  asked first, in the transaction the MCP server opens around a tool, and an application that reads the rights from
+  its database fixed with that read what the transaction sees. On MariaDB, the second of two changes of one contact at
+  the same time failed with "record has changed since last read" instead of hearing that the contact changed; on
+  MySQL, two people placed at one organization at the same time got the same position. The routes weren't affected.
+- The tests of changes at the same time run in every CI run, on each database on a database of their own, through the
+  MCP tools and the routes, with accounts that read their rights from the database. MariaDB runs as MariaDB there.
+
 ## 0.1.0 – 2026-12-14
 
 First release.
