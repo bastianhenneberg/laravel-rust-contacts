@@ -1,0 +1,53 @@
+use std::fmt;
+
+use crate::messages::{
+    COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, KIND_UNKNOWN, PHONE_NUMBER_INVALID, PHONE_NUMBER_WITHOUT_COUNTRY,
+};
+
+/// Why a text isn't one of the package's values. It displays as its message, one of [`MESSAGES`](crate::MESSAGES).
+///
+/// ```
+/// use laravel_rust_contacts::{EmailAddress, ParseError};
+///
+/// let error = EmailAddress::parse("taylor@").unwrap_err();
+///
+/// assert_eq!(error, ParseError::EmailAddress);
+/// assert_eq!(error.to_string(), "Enter a valid email address.");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParseError {
+    /// Not a [`ContactKind`](crate::ContactKind).
+    Kind,
+    /// Not an [`EmailAddress`](crate::EmailAddress).
+    EmailAddress,
+    /// Not a [`PhoneNumber`](crate::PhoneNumber) in use.
+    PhoneNumber,
+    /// A phone number without its country code, where the default country can't stand in for it.
+    PhoneNumberWithoutCountry,
+    /// Not a [`CountryCode`](crate::CountryCode).
+    CountryCode,
+}
+
+impl ParseError {
+    /// The error's message: an English sentence, one of [`MESSAGES`](crate::MESSAGES), under which an application
+    /// translates it.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Kind => KIND_UNKNOWN,
+            Self::EmailAddress => EMAIL_ADDRESS_INVALID,
+            Self::PhoneNumber => PHONE_NUMBER_INVALID,
+            Self::PhoneNumberWithoutCountry => PHONE_NUMBER_WITHOUT_COUNTRY,
+            Self::CountryCode => COUNTRY_CODE_UNKNOWN,
+        }
+    }
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for ParseError {}

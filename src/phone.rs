@@ -1,0 +1,331 @@
+use std::fmt;
+
+use phonenumber::{Mode, country};
+use serde::{Serialize, Serializer};
+
+use crate::{CountryCode, ParseError};
+
+/// More characters than any phone number written by hand, as libphonenumber's own limit.
+const LONGEST_INPUT: usize = 250;
+
+/// A phone number in use, in E.164 form for comparing and finding it, and in international form for showing it.
+///
+/// It is read the way people write numbers: with spaces, dashes, brackets and a trunk prefix such as Germany's `0`,
+/// also in the form `+49 (0) 40 …`. A number without its country code belongs to the default country. Whether the
+/// number exists in its numbering plan, and how it is grouped, comes from the metadata of Google's libphonenumber.
+///
+/// ```
+/// use laravel_rust_contacts::{CountryCode, PhoneNumber};
+///
+/// let germany = CountryCode::parse("DE")?;
+/// let number = PhoneNumber::parse("040 1234 5678", germany)?;
+///
+/// assert_eq!(number.e164(), "+494012345678");
+/// assert_eq!(number.display(), "+49 40 12345678");
+/// assert_eq!(number, PhoneNumber::parse("+49 (0) 40 1234-5678", germany)?);
+/// # Ok::<(), laravel_rust_contacts::ParseError>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhoneNumber {
+    e164: String,
+    extension: Option<String>,
+    display: String,
+}
+
+impl PhoneNumber {
+    /// Reads a phone number. A number without its country code belongs to `default_country`.
+    ///
+    /// # Errors
+    ///
+    /// - [`ParseError::PhoneNumber`] for text that isn't a phone number, and for a number that its numbering plan
+    ///   doesn't have, such as one too short or too long.
+    /// - [`ParseError::PhoneNumberWithoutCountry`] for a number without its country code when `default_country` has
+    ///   no numbering plan of its own, such as Antarctica (`AQ`).
+    pub fn parse(text: &str, default_country: CountryCode) -> Result<Self, ParseError> {
+        let text = text.trim();
+        if text.chars().count() > LONGEST_INPUT {
+            return Err(ParseError::PhoneNumber);
+        }
+        // With a country code, the default country stays out: phonenumber 0.3.10 would drop the default country's
+        // trunk prefix from another country's number, turning `+39 06 …` from Germany into `+39 6 …`.
+        let region = if text.starts_with('+') {
+            None
+        } else {
+            let region = default_country.as_str().parse::<country::Id>().ok();
+            Some(region.ok_or(ParseError::PhoneNumberWithoutCountry)?)
+        };
+        let number = phonenumber::parse(region, text).ok().ok_or(ParseError::PhoneNumber)?;
+        let e164 = number.format().mode(Mode::E164).to_string();
+        if !is_valid_and_reads_back(&e164) {
+            return Err(ParseError::PhoneNumber);
+        }
+
+        Ok(Self {
+            e164,
+            extension: number.extension().map(ToString::to_string),
+            display: number.format().mode(Mode::International).to_string(),
+        })
+    }
+
+    /// The number in E.164 form, `+` and digits only, such as `+494012345678`: how two numbers are compared and
+    /// found. An extension isn't part of it.
+    #[must_use]
+    pub fn e164(&self) -> &str {
+        &self.e164
+    }
+
+    /// The extension dialed after the number, such as `12` in `+1 650-253-0000 ext. 12`, when it was written as one.
+    ///
+    /// A German number with a direct-dial extension, `040 123456-12`, has none: there, `12` is part of the number.
+    #[must_use]
+    pub fn extension(&self) -> Option<&str> {
+        self.extension.as_deref()
+    }
+
+    /// The number in international form, grouped as its country does, with its extension: `+49 40 12345678`,
+    /// `+1 650-253-0000 ext. 12`.
+    #[must_use]
+    pub fn display(&self) -> &str {
+        &self.display
+    }
+}
+
+/// Whether a number's E.164 form is a number in use that reads back as itself. Checking the form rather than the
+/// parsed number catches phonenumber 0.3.10 dropping a trunk prefix the number can't do without: it then hands out
+/// a form it refuses itself.
+fn is_valid_and_reads_back(e164: &str) -> bool {
+    phonenumber::parse(None, e164)
+        .is_ok_and(|number| phonenumber::is_valid(&number) && number.format().mode(Mode::E164).to_string() == e164)
+}
+
+impl fmt::Display for PhoneNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.display)
+    }
+}
+
+impl Serialize for PhoneNumber {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.display)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn country(code: &str) -> CountryCode {
+        CountryCode::parse(code).unwrap()
+    }
+
+    fn parse(text: &str, default: &str) -> PhoneNumber {
+        PhoneNumber::parse(text, country(default)).unwrap()
+    }
+
+    #[test]
+    fn reads_a_national_number_in_the_default_country() {
+        let number = parse("040 123456", "DE");
+        assert_eq!(number.e164(), "+4940123456");
+        assert_eq!(number.display(), "+49 40 123456");
+        assert_eq!(number.extension(), None);
+    }
+
+    #[test]
+    fn every_way_of_writing_a_number_finds_the_same_one() {
+        let expected = parse("040 123456", "DE");
+        for text in [
+            "+49 40 123456",
+            "+49 (0) 40 123456",
+            "+49(0)40/123456",
+            "0049 40 123456",
+            "(040) 12 34 56",
+            "040-123456",
+            "040 / 123 456",
+            "+4940123456",
+            "\u{a0}+49 40 123456 ",
+        ] {
+            assert_eq!(
+                PhoneNumber::parse(text, country("DE")),
+                Ok(expected.clone()),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_with_its_country_code_ignores_the_default_country() {
+        assert_eq!(parse("+49 40 123456", "US").e164(), "+4940123456");
+        assert_eq!(parse("+1 650 253 0000", "DE").display(), "+1 650-253-0000");
+    }
+
+    #[test]
+    fn the_default_country_decides_a_national_number() {
+        assert_eq!(parse("01 42 68 53 00", "FR").e164(), "+33142685300");
+        assert_eq!(parse("020 7946 0958", "GB").e164(), "+442079460958");
+        assert_eq!(parse("01 234 5678", "AT").e164(), "+4312345678");
+    }
+
+    #[test]
+    fn italy_keeps_its_leading_zero() {
+        let number = parse("06 6982 1234", "IT");
+        assert_eq!(number.e164(), "+390669821234");
+        assert_eq!(number.display(), "+39 06 6982 1234");
+        for default in ["DE", "US", "IT"] {
+            assert_eq!(parse("+39 06 6982 1234", default), number, "{default}");
+        }
+    }
+
+    #[test]
+    fn the_default_countrys_trunk_prefix_stays_out_of_another_countrys_number() {
+        assert_eq!(parse("+49 (0) 40 123456", "US").e164(), "+4940123456");
+        assert_eq!(parse("+225 07 07 12 34 56", "DE").e164(), "+2250707123456");
+        assert_eq!(parse("+33 (0)1 42 68 53 00", "GB").e164(), "+33142685300");
+    }
+
+    #[test]
+    fn a_number_dialed_abroad_with_a_trunk_prefix_it_needs_is_refused_rather_than_changed() {
+        assert_eq!(
+            PhoneNumber::parse("0039 06 6982 1234", country("DE")),
+            Err(ParseError::PhoneNumber)
+        );
+    }
+
+    #[test]
+    fn what_it_stores_reads_back_as_itself() {
+        for (text, default) in [
+            ("040 123456", "DE"),
+            ("06 6982 1234", "IT"),
+            ("+1 650 253 0000 x12", "DE"),
+        ] {
+            let number = parse(text, default);
+            assert!(is_valid_and_reads_back(number.e164()), "{text:?}");
+            assert_eq!(
+                PhoneNumber::parse(number.e164(), country("AQ")).map(|n| n.e164),
+                Ok(number.e164.clone())
+            );
+        }
+        assert!(!is_valid_and_reads_back("+359008001887004"));
+        assert!(!is_valid_and_reads_back("+39669821234"));
+        assert!(!is_valid_and_reads_back("+4912"));
+    }
+
+    #[test]
+    fn a_number_whose_e164_form_doesnt_read_back_is_refused() {
+        for (text, default) in [
+            ("+3590-00080018870/04", "BG"),
+            ("+8(]((1(000066]ANY2~2599*G", "DE"),
+            ("0081 00666080855", "IT"),
+        ] {
+            assert_eq!(
+                PhoneNumber::parse(text, country(default)),
+                Err(ParseError::PhoneNumber),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_german_direct_dial_extension_is_part_of_the_number() {
+        let number = parse("+49 (0) 40 123456-12", "DE");
+        assert_eq!(number.e164(), "+494012345612");
+        assert_eq!(number.extension(), None);
+        assert_eq!(number, parse("040 12345612", "DE"));
+    }
+
+    #[test]
+    fn an_extension_written_as_one_is_kept_apart() {
+        for text in [
+            "+1 650 253 0000 ext. 12",
+            "+1 650 253 0000 x12",
+            "+1 (650) 253-0000 extension 12",
+        ] {
+            let number = parse(text, "DE");
+            assert_eq!(number.e164(), "+16502530000", "{text:?}");
+            assert_eq!(number.extension(), Some("12"), "{text:?}");
+            assert_eq!(number.display(), "+1 650-253-0000 ext. 12", "{text:?}");
+        }
+        assert_ne!(parse("+1 650 253 0000 x12", "DE"), parse("+1 650 253 0000", "DE"));
+    }
+
+    #[test]
+    fn a_mobile_number() {
+        let number = parse("0151 12345678", "DE");
+        assert_eq!(number.e164(), "+4915112345678");
+        assert_eq!(number.display(), "+49 1511 2345678");
+    }
+
+    #[test]
+    fn refuses_what_isnt_a_number_in_use() {
+        for text in [
+            "",
+            "   ",
+            "12",
+            "+49 12",
+            "abc",
+            "040",
+            "+999 123456789",
+            "+49 40 1234567890123456",
+        ] {
+            assert_eq!(
+                PhoneNumber::parse(text, country("DE")),
+                Err(ParseError::PhoneNumber),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_text_longer_than_any_number() {
+        let text = format!("+49 40 123456{}", " ".repeat(LONGEST_INPUT));
+        assert_eq!(
+            PhoneNumber::parse(&text, country("DE")),
+            Ok(parse("+49 40 123456", "DE"))
+        );
+        let text = format!("+49 40{}123456", " ".repeat(LONGEST_INPUT));
+        assert_eq!(PhoneNumber::parse(&text, country("DE")), Err(ParseError::PhoneNumber));
+    }
+
+    #[test]
+    fn a_country_without_a_numbering_plan_needs_the_country_code() {
+        assert_eq!(
+            PhoneNumber::parse("040 123456", country("AQ")),
+            Err(ParseError::PhoneNumberWithoutCountry)
+        );
+        assert_eq!(parse("+49 40 123456", "AQ").e164(), "+4940123456");
+        assert_eq!(
+            PhoneNumber::parse("+49 12", country("AQ")),
+            Err(ParseError::PhoneNumber)
+        );
+    }
+
+    #[test]
+    fn every_assigned_country_can_be_the_default() {
+        for code in crate::country::ASSIGNED {
+            let result = PhoneNumber::parse("+49 40 123456", country(code));
+            assert_eq!(result.map(|number| number.e164), Ok("+4940123456".to_owned()), "{code}");
+        }
+    }
+
+    #[test]
+    fn inputs_that_once_made_the_parser_panic_are_refused() {
+        for (text, default) in [
+            ("  2 22#:", "AQ"),
+            ("003-836-4618x3001", "CH"),
+            ("0xd2dc00a30027c9d5", "DE"),
+            ("+", "DE"),
+            ("+0", "DE"),
+            ("x", "DE"),
+            ("ext. 12", "US"),
+            ("٠١٢٣٤٥٦٧٨٩", "EG"),
+            ("+49 40 123456;ext=", "DE"),
+        ] {
+            let _ = PhoneNumber::parse(text, country(default));
+        }
+    }
+
+    #[test]
+    fn serde_writes_the_international_form() {
+        let number = parse("040 123456", "DE");
+        assert_eq!(serde_json::to_string(&number).unwrap(), "\"+49 40 123456\"");
+    }
+}

@@ -1,0 +1,62 @@
+# laravel-rust-contacts
+
+An open-source Laravel for Rust package for an address book: people and organizations with their email addresses,
+phone numbers and postal addresses, in the application's own database, with pages and MCP tools for the people the
+application lets use them. The crate is meant to be read and reused by others, so it is held to library standards, not
+application standards. It follows the `laravel-rust-packages` pattern of all our packages: a headless core, optional
+features for the pages and MCP, one switch, the same layout, CI and README as the others.
+
+## Layout
+
+- The crate is the repository root: `src/`, tests of the public API in `tests/`, inner workings in the modules' own
+  tests.
+- `.agents/skills/` — agent skills (see Skills below).
+
+## Commands
+
+- Lint: `cargo clippy --all-targets --all-features --locked -- -D warnings`
+- Test: `cargo test --all-features --locked`
+- Format: `cargo fmt --all`
+- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`
+- Package: `cargo package --locked`
+- Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker). `cargo shear
+  --deny-warnings --locked` finds crates nothing uses.
+- CI's Rust: `scripts/rust-like-ci.sh` runs the Rust job with the Rust CI pins (`.github/rust-version`), in Docker. Run
+  it on a clean checkout: `cargo package` refuses uncommitted changes.
+
+## Skills
+
+Load the relevant skill under `.agents/skills/` (Claude Code finds them through `.claude/skills`; `skills-lock.json`
+pins the ones installed with `npx skills add`):
+
+- `writing-laravel-rust-apps` — locating the version-matched framework docs (`scripts/docs-path.sh`), structure and
+  Rust style. Never guess a Laravel for Rust API from Laravel for PHP.
+- `database-and-models`, `validation-and-input`, `auth-and-authorization`, `inertia-frontend`,
+  `testing-laravel-rust-apps` — the framework parts this crate builds on.
+- `rust-best-practices` — general Rust: borrowing, errors, clippy, docs.
+
+When skills disagree, the Laravel for Rust skills win for anything the framework covers.
+
+## Rules for the crate
+
+- Follow the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html) and the
+  [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/). The public API reads like Laravel's:
+  names say the effect, no boolean arguments, every public item documented.
+- Lints live in `Cargo.toml` (the Pragmatic Rust Guidelines' set, plus: no `unsafe`, no
+  `unwrap`/`expect`/`panic!`/`todo!` outside tests, no `#[allow]`); `lib.rs` adds `missing_docs` and
+  `missing_debug_implementations`. Fix a lint rather than silencing it; when silencing is right, use
+  `#[expect(.., reason = "..")]`.
+- Standards first: a value follows its standard (RFC 5321/5322/6531 and UTS #46 for email addresses, E.164 with
+  libphonenumber's metadata for phone numbers, ISO 3166-1 for countries, vCard 4.0, RFC 6350, for a contact's kind),
+  and a test names the case the standard decides.
+- A value is a type made only by parsing, never a string checked later: what isn't valid can't be stored, and two ways
+  of writing the same value are one.
+- Every error the package reports as text is in `MESSAGES` (`laravel_rust_support::messages!`), under its name.
+- The package knows nothing of an application's roles, customers or files: who may do what, and what else points at
+  a contact, the application answers through the package's traits and events.
+- Every new dependency is justified (license, maintenance, why the framework doesn't cover it) in a comment next to
+  it; `cargo deny check` stays green, and an ignored advisory says why and when it goes.
+- No dead code, leftovers or comments that narrate the code; comments only for a non-obvious *why*.
+- Every text exists in English and German.
+- Semver: anything public (types, functions, routes, page props, translation keys, tables) changes only in a new minor
+  version while the crate is 0.x, with a `CHANGELOG.md` entry.
