@@ -70,9 +70,21 @@ pub(crate) async fn create<U: ContactsUser>(
     Params(id): Params<ContactId>,
     Query(choosing): Query<Choosing>,
 ) -> laravel::Result<Response> {
-    let contact = crate::reading::loaded(id).await?;
+    let chosen = choosing.from.map(ContactId::new).filter(|from| *from != id);
+    let ids: Vec<ContactId> = std::iter::once(id).chain(chosen).collect();
+    let mut found = crate::find_many(&ids).await?;
+    // Only the chosen key follows a merge: the page of a contact merged away is gone with it.
+    let contact = found
+        .remove(&id)
+        .filter(|contact| contact.id == id)
+        .ok_or_else(|| laravel::abort(404))?;
+    let from = chosen
+        .and_then(|from| found.remove(&from))
+        .filter(|from| from.id != id && from.kind == contact.kind);
 
-    Ok(page::merge(&*user, contact, choosing).await?.into_response())
+    Ok(page::merge(&*user, contact, from, choosing.search)
+        .await?
+        .into_response())
 }
 
 /// The merge page.
@@ -82,7 +94,7 @@ mod page {
     use laravel::prelude::*;
     use serde::Serialize;
 
-    use super::{Choosing, create, store};
+    use super::{create, store};
     use crate::http::contacts::{self, ContactSearch, listed, show};
     use crate::merging::merged;
     use crate::shown::{Fields, Listed, Preview};
@@ -150,18 +162,19 @@ mod page {
     pub(super) async fn merge<U: ContactsUser>(
         user: &U,
         contact: Contact,
-        choosing: Choosing,
+        from: Option<Contact>,
+        search: String,
     ) -> laravel::Result<Page> {
         let id = contact.id;
         let page_of = |stays: ContactId, goes: ContactId| -> laravel::Result<String> {
             Ok(format!("{}?from={goes}", route!(create::<U>, stays)?))
         };
 
-        let candidates = if choosing.search.trim().is_empty() {
+        let candidates = if search.trim().is_empty() {
             Vec::new()
         } else {
             let asked = ContactSearch {
-                search: choosing.search.clone(),
+                search: search.clone(),
                 kind: Some(contact.kind.as_str().to_owned()),
             };
             listed(user, &asked, CANDIDATES + 1)
@@ -179,19 +192,12 @@ mod page {
                 .collect::<laravel::Result<_>>()?
         };
 
-        let from = match choosing.from.map(ContactId::new).filter(|from| *from != id) {
-            Some(from) => crate::find(from)
-                .await?
-                .filter(|from| from.id != id && from.kind == contact.kind),
-            None => None,
-        };
-
         let page = MergePage {
             preview: from.as_ref().map(|from| Preview::of(&merged(from, &contact))),
             swap: from.as_ref().map(|from| page_of(from.id, id)).transpose()?,
             from: from.as_ref().map(Side::of::<U>).transpose()?,
             contact: Side::of::<U>(&contact)?,
-            search: choosing.search,
+            search,
             candidates,
             action: route!(store::<U>, id)?,
             back: route!(contacts::show::<U>, id)?,

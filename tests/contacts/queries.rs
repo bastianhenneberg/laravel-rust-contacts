@@ -232,3 +232,53 @@ async fn a_contact_and_an_organizations_people_take_a_fixed_number_of_queries(ap
     assert_eq!(people.len(), 3, "{people:#?}");
     Ok(())
 }
+
+#[cfg(feature = "ui")]
+async fn page_statements_of(app: &Application, user: &User, path: &str) -> Vec<(Driver, String)> {
+    let statements = recording();
+    app.get(path)
+        .header("x-inertia", "true")
+        .acting_as(user)
+        .await
+        .assert_ok();
+    statements.lock().unwrap().clone()
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = common::create_app)]
+async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::Result<()> {
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Update, ContactAbility::Merge]).await?;
+    let engines = Box::pin(customers_at_engines(PER_PAGE + 1)).await?;
+    let lovelace = added(ada()).await?;
+    let twin = added(person("Ada", "Lovelace")).await?;
+
+    let list = page_statements_of(&app, &user, "/crm/contacts").await;
+    let shown = page_statements_of(&app, &user, &format!("/crm/contacts/{engines}")).await;
+    let edited = page_statements_of(&app, &user, &format!("/crm/contacts/{}/edit", lovelace.id)).await;
+    let finding = page_statements_of(
+        &app,
+        &user,
+        &format!("/crm/contacts/{}/merges/create?search=lovelace", lovelace.id),
+    )
+    .await;
+    let merging = page_statements_of(
+        &app,
+        &user,
+        &format!(
+            "/crm/contacts/{}/merges/create?search=lovelace&from={}",
+            lovelace.id, twin.id
+        ),
+    )
+    .await;
+
+    assert_eq!(list.len(), LIST_STATEMENTS, "{list:#?}");
+    // The contact, its five lists, how many people it has, the names of its people, and the application's links.
+    assert_eq!(shown.len(), 9, "{shown:#?}");
+    // The contact and its five lists, and how many people it has.
+    assert_eq!(edited.len(), 7, "{edited:#?}");
+    // The contact that stays as on the form, and the candidates as on the list.
+    assert_eq!(finding.len(), 7 + LIST_STATEMENTS, "{finding:#?}");
+    // Both contacts together in the queries of one.
+    assert_eq!(merging.len(), 7 + LIST_STATEMENTS, "{merging:#?}");
+    Ok(())
+}
