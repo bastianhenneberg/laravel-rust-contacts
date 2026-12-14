@@ -78,6 +78,6 @@ pub use messages::{
 pub use personal::PersonalText;
 pub use phone::PhoneNumber;
 pub use provider::ContactsServiceProvider;
-pub use reading::{Search, find, find_many, resolve, search, with_email};
+pub use reading::{PEOPLE_LOADED, PeopleAt, Search, find, find_many, people_at, resolve, search, with_email};
 pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
 pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};

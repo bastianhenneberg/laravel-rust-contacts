@@ -23,7 +23,7 @@ async fn many_contacts_take_one_query_per_table(_app: Application) -> laravel::R
     let found = find_many(&ids).await?;
 
     assert_eq!(found.len(), 20);
-    assert_eq!(statements.lock().unwrap().len(), 6);
+    assert_eq!(statements.lock().unwrap().len(), 7);
     Ok(())
 }
 
@@ -38,7 +38,7 @@ async fn a_page_of_a_search_takes_a_count_and_one_query_per_table(_app: Applicat
 
     assert_eq!(page.items().len(), 10);
     let statements = statements.lock().unwrap();
-    assert_eq!(statements.len(), 7, "{statements:#?}");
+    assert_eq!(statements.len(), 8, "{statements:#?}");
     let listing = statements.iter().find(|(_, sql)| sql.contains("limit")).unwrap();
     assert!(listing.1.contains("order by"), "{}", listing.1);
     let order = &listing.1[listing.1.find("order by").unwrap()..];
@@ -147,10 +147,10 @@ async fn a_removal_from_an_organization_locks_both_contacts_before_it_reads_or_w
 }
 
 /// The statements of a merge of two contacts with two email addresses, two phone numbers and a postal address each,
-/// without SQLite's two writes for its locks: begin, two locks with five lists each, the contact, its three lists
-/// deleted and written anew, its places read and locked, the trail moved on and added to, the other contact deleted,
-/// the contact read back with its lists, commit.
-const MERGE_STATEMENTS: usize = 31;
+/// without SQLite's two writes for its locks: begin, two locks with five lists and a count of people each, the contact,
+/// its three lists deleted and written anew, its places read and locked, the trail moved on and added to, the other
+/// contact deleted, the contact read back with its lists and count, commit.
+const MERGE_STATEMENTS: usize = 34;
 
 #[laravel::test(app = common::create_app)]
 async fn a_merge_takes_a_fixed_number_of_statements(_app: Application) -> laravel::Result<()> {

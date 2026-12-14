@@ -12,16 +12,28 @@ use crate::phone::searched_numbers;
 use crate::settings::Settings;
 use crate::{Affiliation, Contact, ContactAddress, ContactEmail, ContactId, ContactKind, ContactPhone, EmailAddress};
 
+/// How many of an organization's people a contact read comes with; [`people_at`] reads them all, a page at a time.
+pub const PEOPLE_LOADED: u64 = 50;
+
 /// A query for contacts that loads each one's email addresses, phone numbers, postal addresses, places at
-/// organizations and people, each list in its order: one query per list, however many contacts it reads.
+/// organizations and first people, each list in its order, and counts the people: one query per list, however many
+/// contacts it reads.
 pub(crate) fn with_lists() -> Builder<Contact> {
-    Contact::query().with((
-        Contact::emails.query(|emails| emails.order_by(ContactEmail::position)),
-        Contact::phones.query(|phones| phones.order_by(ContactPhone::position)),
-        Contact::addresses.query(|addresses| addresses.order_by(ContactAddress::position)),
-        Contact::organizations.query(|places| places.order_by(Affiliation::id)),
-        Contact::people.query(|people| people.order_by(Affiliation::position).order_by(Affiliation::id)),
-    ))
+    Contact::query()
+        .with((
+            Contact::emails.query(|emails| emails.order_by(ContactEmail::position)),
+            Contact::phones.query(|phones| phones.order_by(ContactPhone::position)),
+            Contact::addresses.query(|addresses| addresses.order_by(ContactAddress::position)),
+            Contact::organizations.query(|places| places.order_by(Affiliation::id)),
+            Contact::people.query(|people| in_their_order(people).limit(PEOPLE_LOADED)),
+        ))
+        .with_count(Contact::people)
+}
+
+/// An organization's people in its order, the first the one to turn to, and in the order they were placed among the
+/// same places.
+fn in_their_order(people: Builder<Affiliation>) -> Builder<Affiliation> {
+    people.order_by(Affiliation::position).order_by(Affiliation::id)
 }
 
 /// The contact `id`, which must be there.
@@ -47,8 +59,8 @@ pub async fn find(id: ContactId) -> laravel::Result<Option<Contact>> {
 /// The contacts among `ids`, by their keys; a key without a contact isn't in the map. The key of a contact merged into
 /// another finds that one, which the map then holds under both keys.
 ///
-/// For a list of an application that points at contacts: read in six queries for each thousand keys, however many
-/// contacts they hold, and one query and six more for each thousand keys of merged contacts.
+/// For a list of an application that points at contacts: read in seven queries for each thousand keys, however many
+/// contacts they hold, and one query and seven more for each thousand keys of merged contacts.
 ///
 /// # Errors
 ///
@@ -211,4 +223,50 @@ fn contains(word: &str) -> Condition {
 /// from one page to the next.
 fn in_name_order(query: Builder<Contact>) -> Builder<Contact> {
     query.order_by("sort_key").order_by(Contact::id)
+}
+
+/// The people of the organization `organization`, a page at a time, in its order: a contact read comes only with the
+/// first [`PEOPLE_LOADED`].
+///
+/// ```no_run
+/// use laravel_rust_contacts::{ContactId, people_at};
+///
+/// # async fn people() -> laravel::Result<()> {
+/// let page = people_at(ContactId::new(42)).page(2).paginate(100).await?;
+/// # Ok(())
+/// # }
+/// ```
+pub const fn people_at(organization: ContactId) -> PeopleAt {
+    PeopleAt {
+        organization,
+        page: None,
+    }
+}
+
+/// The people of an organization, from [`people_at`].
+#[derive(Clone, Copy, Debug)]
+#[must_use]
+pub struct PeopleAt {
+    organization: ContactId,
+    page: Option<u64>,
+}
+
+impl PeopleAt {
+    /// The page `page`, counted from 1, instead of the one the request's `page` parameter names.
+    pub const fn page(mut self, page: u64) -> Self {
+        self.page = Some(page);
+        self
+    }
+
+    /// One page of the organization's places, `per_page` of them, with how many there are in all.
+    ///
+    /// # Errors
+    ///
+    /// The database's error.
+    pub async fn paginate(&self, per_page: u64) -> laravel::Result<Paginator<Affiliation>> {
+        in_their_order(Affiliation::query().filter(Affiliation::organization_id.eq(self.organization)))
+            .paginate(per_page)
+            .page(self.page)
+            .await
+    }
 }

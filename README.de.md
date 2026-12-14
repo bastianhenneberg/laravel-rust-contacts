@@ -53,7 +53,7 @@ Das Land ist das, zu dem eine Telefonnummer ohne Ländervorwahl gehört; ohne An
 | `affiliate(person, organization, written)` | Ordnet eine Person einem Unternehmen zu, mit einer `WrittenAffiliation`: einer Funktion und ihrem Platz unter dessen Personen, die erste ist die erste Ansprechperson; oder ändert ihren Platz |
 | `unaffiliate(person, organization)` | Löst die Person vom Unternehmen |
 | `merge(from.seen(), into.seen())` | Führt `from` in `into` zusammen, wenn beide noch auf den gesehenen Versionen stehen, und antwortet mit `into`, wie es danach ist |
-| `find(id)`, `find_many(&ids)` | Liest Kontakte mit ihren Listen, Personen und Unternehmen: sechs Abfragen je tausend Schlüssel, egal wie viele Kontakte; der Schlüssel eines zusammengeführten Kontakts findet den, in den er aufging |
+| `find(id)`, `find_many(&ids)` | Liest Kontakte mit ihren Listen, Unternehmen und ersten 50 Personen (`people_at` liest alle): sieben Abfragen je tausend Schlüssel, egal wie viele Kontakte; der Schlüssel eines zusammengeführten Kontakts findet den, in den er aufging |
 | `resolve(id)` | Der Schlüssel, den ein Kontakt jetzt hat: seiner oder der des Kontakts, in den er zusammengeführt wurde |
 | `with_email(&address)` | Die Kontakte mit einer E-Mail-Adresse, in beliebiger Schreibung |
 | `search("müller 040").kind(..).page(..).paginate(25)` | Eine Seite der Kontakte, in denen jedes Wort des Texts vorkommt |
@@ -84,7 +84,9 @@ Eine Person hat Plätze in Unternehmen, ein Unternehmen seine Personen, jeder ei
 der Funktion der Person. Nur eine Person bekommt einen Platz, und nur in einem Unternehmen; ein Kontakt mit Plätzen
 behält seine Art, und `update` lehnt den Wechsel unter `kind` ab. `affiliate` und `unaffiliate` sperren beide
 Kontakte, den kleineren Schlüssel zuerst, und lassen ihre Versionen, wie sie sind: Ein Platz gehört nicht zum
-Formular eines Kontakts. `AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher.
+Formular eines Kontakts. `AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher. Ein gelesener
+Kontakt bringt die ersten 50 Personen eines Unternehmens mit (`PEOPLE_LOADED`) und `people.count()`, wie viele es hat;
+`people_at(organization).paginate(per_page)` liest sie alle, eine Seite nach der anderen.
 
 ### Zusammenführen
 

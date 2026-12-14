@@ -4,7 +4,8 @@ use laravel::event;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, AffiliationChanged, Contact, ContactId,
-    KIND_KEPT_WHILE_AFFILIATED, Seen, WrittenAffiliation, affiliate, delete, find, unaffiliate, update,
+    KIND_KEPT_WHILE_AFFILIATED, PEOPLE_LOADED, Seen, WrittenAffiliation, affiliate, delete, find, people_at,
+    unaffiliate, update,
 };
 
 use crate::common::{self, added, count, field_errors, organization, person};
@@ -248,5 +249,31 @@ async fn a_blank_function_is_no_function(_app: Application) -> laravel::Result<(
     let place = affiliate(ada.id, engines.id, as_("   ")).await?;
 
     assert_eq!(place.function, None);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn an_organization_comes_with_its_first_people_and_how_many_it_has(_app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let names: Vec<String> = (0..=PEOPLE_LOADED).map(|index| format!("Ada{index}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let everyone = people(&names).await?;
+    for someone in &everyone {
+        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+    }
+
+    let read = find(engines.id).await?.unwrap();
+
+    let (first, last) = everyone.split_at(everyone.len() - 1);
+    let first: Vec<ContactId> = first.iter().map(|someone| someone.id).collect();
+    assert_eq!(
+        read.people.iter().map(|place| place.person_id).collect::<Vec<_>>(),
+        first
+    );
+    assert_eq!(read.people.count(), PEOPLE_LOADED + 1);
+    let last_page = people_at(engines.id).page(2).paginate(PEOPLE_LOADED).await?;
+    let on_it: Vec<ContactId> = last_page.items().iter().map(|place| place.person_id).collect();
+    assert_eq!(on_it, [last[0].id]);
+    assert_eq!(last_page.total(), PEOPLE_LOADED + 1);
     Ok(())
 }

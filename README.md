@@ -51,7 +51,7 @@ The country is the one a phone number without its country code belongs to; witho
 | `affiliate(person, organization, written)` | Places a person at an organization with a `WrittenAffiliation`: a function, and where they stand among its people, the first the one to turn to; or changes their place |
 | `unaffiliate(person, organization)` | Removes the person from the organization |
 | `merge(from.seen(), into.seen())` | Merges `from` into `into`, when both are still at the versions seen, and answers `into` as it is afterwards |
-| `find(id)`, `find_many(&ids)` | Reads contacts with their lists, people and organizations: six queries for each thousand keys, however many contacts; the key of a merged contact finds the one it went into |
+| `find(id)`, `find_many(&ids)` | Reads contacts with their lists, organizations and first 50 people (`people_at` reads them all): seven queries for each thousand keys, however many contacts; the key of a merged contact finds the one it went into |
 | `resolve(id)` | The key a contact has now: its own, or that of the contact it was merged into |
 | `with_email(&address)` | The contacts with an email address, in any case |
 | `search("müller 040").kind(..).page(..).paginate(25)` | A page of the contacts each word of the text is found in |
@@ -79,7 +79,8 @@ A person has places at organizations, an organization its people, each a row of 
 person's function. Only a person is placed, and only at an organization; a contact with places keeps its kind, and
 `update` refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the lower key first, and
 leave their versions as they are: a place is no part of a contact's form. `AffiliationChanged` tells the application,
-with the place before and after.
+with the place before and after. A contact read comes with an organization's first 50 people (`PEOPLE_LOADED`) and
+with `people.count()`, how many it has; `people_at(organization).paginate(per_page)` reads them all, a page at a time.
 
 ### Merging
 

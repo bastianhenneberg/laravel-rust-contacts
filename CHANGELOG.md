@@ -29,7 +29,8 @@ All notable changes to this crate are documented here. The format follows
   that of the email addresses, phone numbers and a `WrittenContact`, shows nothing personal.
 - People at organizations: `affiliate` places a person at an organization with a `WrittenAffiliation`, a function and
   a place among its people, or changes it; `unaffiliate` removes it; `AffiliationChanged` tells the application. A
-  contact's `organizations` and `people` are read with it, and a contact with either keeps its kind.
+  contact's `organizations` and first 50 `people` are read with it, with how many people there are, and
+  `people_at` reads them all a page at a time; a contact with either keeps its kind.
 - `merge`, which merges one contact into another at the versions seen (`Seen`, from `Contact::seen`), locking both,
   the lower key first: names filled in, notes joined, lists united without duplicates, places and people moved.
   `MergingContacts` lets the application point its rows to the contact that stays, or refuse with `MergeRefused`

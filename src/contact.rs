@@ -95,7 +95,8 @@ pub struct Contact {
     /// A person's places at organizations, in the order they were added.
     #[has_many(foreign_key = "person_id")]
     pub organizations: HasMany<Affiliation>,
-    /// An organization's people, the first the one to turn to.
+    /// An organization's people, the first the one to turn to: the first [`PEOPLE_LOADED`](crate::PEOPLE_LOADED) of
+    /// them, `people.count()` of them in all, which [`people_at`](crate::people_at) reads a page at a time.
     #[has_many(foreign_key = "organization_id")]
     pub people: HasMany<Affiliation>,
 }
