@@ -92,8 +92,8 @@ async fn the_people_of_an_organization_move_after_those_that_stay(_app: Applicat
     let ada = added(person("Ada", "Lovelace")).await?;
     let byron = added(person("Byron", "Lovelace")).await?;
     let charles = added(person("Charles", "Babbage")).await?;
-    affiliate(ada.id, into.id, WrittenAffiliation::default()).await?;
     affiliate(charles.id, from.id, WrittenAffiliation::default()).await?;
+    affiliate(ada.id, into.id, WrittenAffiliation::default()).await?;
     affiliate(
         ada.id,
         from.id,
