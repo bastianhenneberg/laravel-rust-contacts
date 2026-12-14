@@ -279,7 +279,8 @@ export type VendorContactsMerge = {
 /** A contact with everything it holds, and what the reader may do with it. */
 export type VendorContactsShow = {
     contact: ContactsShown;
-    links: Array<ContactsLink>;
+    /** What the application shows beside the contact. */
+    contact_links: Array<ContactsLink>;
     /** Other contacts that may be the same one. */
     possible_duplicates: Array<ContactsDuplicate>;
     /** The form to change it, for someone who may. */

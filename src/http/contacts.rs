@@ -363,7 +363,8 @@ pub(crate) mod pages {
     #[page("vendor/contacts/Show")]
     struct ShowPage {
         contact: Shown,
-        links: Vec<ContactLink>,
+        /// What the application shows beside the contact.
+        contact_links: Vec<ContactLink>,
         /// Other contacts that may be the same one.
         possible_duplicates: Vec<Duplicate>,
         /// The form to change it, for someone who may.
@@ -418,7 +419,7 @@ pub(crate) mod pages {
 
         let page = ShowPage {
             contact: Shown::of(contact, &names, |other| route!(show::<U>, other))?,
-            links,
+            contact_links: links,
             possible_duplicates,
             edit: if may_update { Some(route!(edit::<U>, id)?) } else { None },
             destroy: if may_delete {

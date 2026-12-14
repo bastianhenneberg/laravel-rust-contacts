@@ -136,6 +136,9 @@ async fn a_contact_shows_with_the_names_of_its_organizations_and_what_the_reader
         ..person("A.", "Lovelace")
     })
     .await?;
+    db::table("customers")
+        .insert(db::values! { contact_id: lovelace.id })
+        .await?;
     let reader = User::may_do(&[ContactAbility::View]).await?;
     let admin = User::admin().await?;
 
@@ -155,6 +158,12 @@ async fn a_contact_shows_with_the_names_of_its_organizations_and_what_the_reader
             url(&format!("/crm/contacts/{}", engines.id)),
         )
         .equals("contact.affiliation_count", 1)
+        .satisfies("contact_links", |links: Vec<serde_json::Value>| {
+            links.len() == 1
+                && links[0]["label"]
+                    .as_str()
+                    .is_some_and(|label| label.starts_with("Customer "))
+        })
         .equals("possible_duplicates.0.display_name", "A. Lovelace")
         .equals("possible_duplicates.0.shares", "ada@example.com")
         .equals("possible_duplicates.0.merge", Value::Null)

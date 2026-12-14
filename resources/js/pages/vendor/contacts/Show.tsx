@@ -11,7 +11,7 @@ import { useTranslation } from '../../../vendor/contacts/i18n';
 
 export default function Show({
     contact,
-    links,
+    contact_links,
     possible_duplicates,
     edit,
     destroy,
@@ -80,10 +80,10 @@ export default function Show({
                 </Alert>
             )}
 
-            {links.length > 0 && (
+            {contact_links.length > 0 && (
                 <Section title={t('contacts.show.links')}>
                     <div className="flex flex-wrap gap-2">
-                        {links.map((link) => (
+                        {contact_links.map((link) => (
                             <Badge key={link.href} variant="secondary" asChild>
                                 <Link href={link.href}>{link.label}</Link>
                             </Badge>

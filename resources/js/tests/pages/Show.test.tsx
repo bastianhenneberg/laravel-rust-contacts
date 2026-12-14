@@ -33,7 +33,7 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         render(
             <Show
                 contact={shown}
-                links={[{ label: 'Customer 12', href: '/customers/12' }]}
+                contact_links={[{ label: 'Customer 12', href: '/customers/12' }]}
                 possible_duplicates={props.duplicates ?? []}
                 edit={may ? '/crm/contacts/7/edit' : null}
                 destroy={may ? '/crm/contacts/7' : null}
