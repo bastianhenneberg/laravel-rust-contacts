@@ -1,11 +1,13 @@
 //! How many queries reading takes, and in which order writing runs them.
 
 use laravel::db::{self, Driver, values};
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     ContactAbility, ContactId, PER_PAGE, WrittenAffiliation, WrittenContact, affiliate, delete, find_many, merge,
     search, unaffiliate, update,
 };
+use serde_json::Value;
 
 use crate::common::{self, User, ada, added, email, organization, person, phone, recording};
 
@@ -48,8 +50,8 @@ async fn a_page_of_a_search_takes_a_count_and_one_query_per_table(_app: Applicat
 }
 
 /// The statements of one change, from the transaction's beginning to its end, checked for the order the package
-/// keeps: the first statements lock the rows of the `locks` contacts the change touches, before anything else is read
-/// or written. SQLite, which has no row locks and ignores `for update`, takes the database's lock with a write that
+/// keeps: the first statements lock the rows of the `locks` contacts the change touches, one after the other, before
+/// anything else is read or written, their lists included. SQLite, which has no row locks and ignores `for update`, takes the database's lock with a write that
 /// changes nothing before each.
 fn assert_locked_before_anything_else(statements: &[(Driver, String)], locks: usize) {
     let begin = statements
@@ -72,9 +74,10 @@ fn assert_locked_before_anything_else(statements: &[(Driver, String)], locks: us
             assert!(sql.contains("for update"), "{sql}");
         }
         next += 1;
-        while statements[next].1.starts_with("select") && !reads_contacts(&statements[next].1) {
-            next += 1;
-        }
+    }
+    // The locked contact's lists, read after the last lock.
+    while statements[next].1.starts_with("select") && !reads_contacts(&statements[next].1) {
+        next += 1;
     }
     let commit = statements
         .iter()
@@ -290,6 +293,45 @@ async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::
     for statements in [&finding, &merging] {
         let candidates = statements.iter().find(|(_, sql)| sql.contains("limit")).unwrap();
         assert!(candidates.1.contains("not in"), "{}", candidates.1);
+    }
+    Ok(())
+}
+
+/// The answer of a route to a JSON request of `user` with `body`.
+async fn sent(app: &Application, user: &User, method: &str, path: &str, body: Value) -> TestResponse {
+    let request = match method {
+        "PUT" => app.put(path),
+        "POST" => app.post(path),
+        "DELETE" => app.delete(path),
+        _ => unreachable!("{method}"),
+    };
+    request
+        .header("accept", "application/json")
+        .acting_as(user)
+        .json(body)
+        .await
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_route_locks_the_contacts_before_it_reads_or_writes(app: Application) -> laravel::Result<()> {
+    let user = User::careful_admin().await?;
+    let engines = added(organization("Analytical Engines Ltd")).await?.id;
+    let ada = added(ada()).await?.id;
+    let twin = added(person("Ada", "Twice")).await?.id;
+    let renamed = json!({ "version": 1, "kind": "individual", "given_name": "Ada", "family_name": "King" });
+    let merging = json!({ "version": 2, "from": twin, "from_version": 1 });
+
+    for (method, path, body, locks) in [
+        ("PUT", format!("/crm/contacts/{ada}"), renamed, 1),
+        ("PUT", format!("/crm/contacts/{engines}/people/{ada}"), json!({}), 2),
+        ("DELETE", format!("/crm/contacts/{engines}/people/{ada}"), json!({}), 2),
+        ("POST", format!("/crm/contacts/{ada}/merges"), merging, 2),
+        ("DELETE", format!("/crm/contacts/{ada}"), json!({ "version": 3 }), 1),
+    ] {
+        let statements = recording();
+        let response = sent(&app, &user, method, &path, body).await;
+        assert!(response.status().is_success(), "{method} {path}: {}", response.text());
+        assert_locked_before_anything_else(&statements.lock().unwrap(), locks);
     }
     Ok(())
 }

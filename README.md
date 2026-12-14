@@ -564,9 +564,11 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
 `cargo deny check`. `scripts/rust-like-ci.sh` runs CI's Rust, Core alone and database jobs in Docker with the Rust CI
 pins. The pages: `npm ci`, then `npm test`, `npm run types:check` and `npm run check`; after a change of a page's
 props, `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` writes `resources/js/wayfinder` anew.
-After a change to how a change locks its contacts, `scripts/concurrency.sh` makes two MCP changes at the same time on
-PostgreSQL, MySQL, MariaDB and SQLite of its own (Docker on Linux), which the suite can't: it fails when one of them
-fails instead of waiting for the other, as one does on SQLite without the lock a tool takes first.
+The tests of two changes at the same time, through the MCP tools and the routes, empty their database: the suite leaves
+them out, and they run only when `CONTACTS_CONCURRENCY` names the same database as `DATABASE_URL`. CI runs them on a
+database of their own next to each database's tests, and so does `scripts/rust-like-ci.sh`; `scripts/concurrency.sh`
+runs them on PostgreSQL, MySQL, MariaDB and SQLite of its own (Docker on Linux). They fail when a change fails instead
+of waiting for the other, or writes what it read before the other's change.
 
 ## License
 

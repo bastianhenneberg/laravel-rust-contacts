@@ -216,13 +216,21 @@ pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::R
     Ok(contact)
 }
 
-/// Takes SQLite's lock for a change before anything else in the transaction reads, such as the application asking
-/// who may do it, when a caller opened the transaction around more than the change, as an MCP server does around a
-/// tool. A write that matches no row is enough: SQLite takes its lock for the statement, not for a row. The suite
-/// can't see it go missing; `scripts/concurrency.sh` can.
+/// Locks the contacts `named`, those that are there, the lower key first, as the first thing a transaction does. An MCP
+/// tool that changes something runs in a transaction its server opened: a read before the lock, such as the
+/// application asking who may do it, would fix what MySQL's and MariaDB's transaction sees, and open SQLite's read,
+/// before the tool waits for the lock. The change would then read what was true before the one it waited for, and on
+/// MariaDB fail with "record has changed since last read". With no contact named, SQLite's lock is taken all the
+/// same; a contact that isn't there leaves the answer to the change itself.
 #[cfg(feature = "mcp")]
-pub(crate) async fn lock_database_on_sqlite() -> laravel::Result<()> {
-    lock_on_sqlite(ContactId::new(0)).await
+pub(crate) async fn lock_ahead(mut named: Vec<ContactId>) -> laravel::Result<()> {
+    named.sort_unstable();
+    named.dedup();
+    lock_on_sqlite(named.first().copied().unwrap_or(ContactId::new(0))).await?;
+    for id in named {
+        Contact::query().lock_for_update().find(id).await?;
+    }
+    Ok(())
 }
 
 /// Takes SQLite's lock for the contact `id`'s change. SQLite has no row locks and ignores `for update`, and a

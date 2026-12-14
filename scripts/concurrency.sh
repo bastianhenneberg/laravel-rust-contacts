@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs the test of two MCP changes at the same time, which the suite leaves out, against a PostgreSQL 18, a MySQL 8.4
-# and a MariaDB 11.8 of its own and SQLite: it needs a database without the transaction a test runs in. Run it after a
-# change to how a change locks its contacts. The databases are removed at the end; the SQLite file goes into a folder
-# of its own under $TMPDIR, removed as well. The test empties the database it is given, so it runs only with
-# CONTACTS_CONCURRENCY, set here. It reaches the databases at their containers' addresses, which Docker on Linux
+# Runs the tests of two changes at the same time, through the MCP tools and the routes, which the suite leaves out,
+# against a PostgreSQL 18, a MySQL 8.4 and a MariaDB 11.8 of its own and SQLite: they need a database without the
+# transaction a test runs in. Run it after a change to how a change locks its contacts; CI runs them, too, with every
+# change. The databases are removed at the end; the SQLite file goes into a folder of its own under $TMPDIR, removed as
+# well. The tests empty the database they are given, so they run only when CONTACTS_CONCURRENCY names the same database
+# as DATABASE_URL, as here. It reaches the databases at their containers' addresses, which Docker on Linux
 # offers to the host and Docker Desktop on macOS and Windows doesn't.
 set -euo pipefail
 
@@ -30,11 +31,10 @@ cd "$root"
 failed=0
 for database in "postgres://postgres:postgres@$(address "$run-postgres")/laravel PostgreSQL" \
     "mysql://root:root@$(address "$run-mysql")/laravel MySQL" \
-    "mysql://root:root@$(address "$run-mariadb")/laravel MariaDB" \
+    "mariadb://root:root@$(address "$run-mariadb")/laravel MariaDB" \
     "sqlite://$sqlite/concurrency.sqlite?mode=rwc SQLite"; do
     echo "== ${database#* }"
-    CONTACTS_CONCURRENCY=1 DATABASE_URL="${database%% *}" \
-        cargo test --all-features --locked --test contacts two_changes_at_the_same_time \
-        -- --ignored --nocapture || failed=1
+    CONTACTS_CONCURRENCY="${database%% *}" DATABASE_URL="${database%% *}" \
+        cargo test --all-features --locked --test contacts -- --ignored --nocapture --test-threads=1 || failed=1
 done
 exit "$failed"

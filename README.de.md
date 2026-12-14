@@ -582,10 +582,12 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
 mit der dort festgelegten Rust-Version aus. Die Seiten: `npm ci`, dann `npm test`, `npm run types:check` und
 `npm run check`; nach einer Änderung an den Props einer Seite schreibt
 `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` `resources/js/wayfinder` neu.
-Nach einer Änderung daran, wie eine Änderung ihre Kontakte sperrt, macht `scripts/concurrency.sh` zwei MCP-Änderungen
-gleichzeitig auf eigenen PostgreSQL-, MySQL-, MariaDB- und SQLite-Datenbanken (Docker unter Linux), was die Suite nicht
-kann: Es schlägt fehl, wenn eine davon scheitert, statt auf die andere zu warten, wie auf SQLite ohne die Sperre, die
-ein Werkzeug als Erstes nimmt.
+Die Tests zweier gleichzeitiger Änderungen, über die MCP-Werkzeuge und die Routen, leeren ihre Datenbank: Die Suite
+lässt sie aus, und sie laufen nur, wenn `CONTACTS_CONCURRENCY` dieselbe Datenbank nennt wie `DATABASE_URL`. Die CI
+führt sie neben den Tests jeder Datenbank auf einer eigenen aus, ebenso `scripts/rust-like-ci.sh`;
+`scripts/concurrency.sh` auf eigenen PostgreSQL-, MySQL-, MariaDB- und SQLite-Datenbanken (Docker unter Linux). Sie
+schlagen fehl, wenn eine Änderung scheitert, statt auf die andere zu warten, oder schreibt, was sie vor der Änderung der
+anderen gelesen hat.
 
 ## Lizenz
 

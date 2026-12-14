@@ -1,7 +1,7 @@
 //! The address book's tools for MCP clients: for the same people as the routes, with the same checks, in the same
 //! order: the ability first, then the contact, then the arguments.
 
-use laravel::db::{self, col, values};
+use laravel::db::{self, Driver, col, values};
 use laravel::event;
 use laravel::feature;
 use laravel::testing::prelude::*;
@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::common::mcp::{
     FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp, rpc, token,
 };
-use crate::common::{User, ada, added, count, organization, person};
+use crate::common::{User, ada, added, count, organization, person, recording};
 
 /// Every tool, with the ability it needs besides `View` and arguments that don't pass, for the organization
 /// `organization` and the person `person`.
@@ -745,5 +745,58 @@ async fn an_export_over_mcp_carries_what_the_application_holds(app: Application)
     let note = parsed["notes"]["section-1"]["note"].as_str().unwrap_or_default();
     assert!(note.starts_with("Customer "), "{parsed}");
     assert!(note.ends_with("\nPayment within 14 days; by transfer"), "{parsed}");
+    Ok(())
+}
+
+/// In the transaction the MCP server opens around a change, the contacts it names are locked before anything else is
+/// read, the application's answer to who may do it included: `locks` of them, each with `for update`. SQLite, which has
+/// no row locks and ignores `for update`, takes the database's lock with a write that changes nothing first.
+fn assert_locked_first(statements: &[(Driver, String)], locks: usize) {
+    let begin = statements
+        .iter()
+        .position(|(_, sql)| {
+            sql.starts_with("begin") || sql.starts_with("start transaction") || sql.starts_with("savepoint")
+        })
+        .unwrap_or_else(|| panic!("no transaction: {statements:#?}"));
+    let asked = statements
+        .iter()
+        .position(|(_, sql)| sql.starts_with("select \"abilities\"") || sql.starts_with("select `abilities`"))
+        .unwrap_or_else(|| panic!("the rights weren't asked: {statements:#?}"));
+    let is_contacts = |sql: &str| sql.contains("from \"contacts\"") || sql.contains("from `contacts`");
+    let mut taken = 0;
+    for (driver, sql) in &statements[begin + 1..asked] {
+        let (driver, sql) = (*driver, sql.as_str());
+        if driver == Driver::Sqlite && taken == 0 && sql.starts_with("update") {
+            assert!(sql.starts_with("update `contacts`"), "{statements:#?}");
+            continue;
+        }
+        assert!(sql.starts_with("select") && is_contacts(sql), "{statements:#?}");
+        assert!(driver == Driver::Sqlite || sql.ends_with("for update"), "{sql}");
+        taken += 1;
+    }
+    assert_eq!(taken, locks, "{statements:#?}");
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_change_locks_the_contacts_it_names_before_it_asks_who_may_do_it(app: Application) -> laravel::Result<()> {
+    let token = token(&User::careful_admin().await?).await?;
+    let engines = added(organization("Engines")).await?.id.get();
+    let ada = added(person("Ada", "Lovelace")).await?.id.get();
+    let twin = added(person("Ada", "Twice")).await?.id.get();
+    let renamed = json!({ "id": ada, "version": 1, "kind": "individual", "given_name": "Ada", "family_name": "King" });
+    let merged = json!({ "id": ada, "version": 2, "from": twin, "from_version": 1 });
+
+    for (tool, arguments, locks) in [
+        ("contacts_create", json!({ "kind": "org", "name": "Analytical" }), 0),
+        ("contacts_update", renamed, 1),
+        ("contacts_affiliate", json!({ "id": engines, "person": ada }), 2),
+        ("contacts_unaffiliate", json!({ "id": engines, "person": ada }), 2),
+        ("contacts_merge", merged, 2),
+        ("contacts_delete", json!({ "id": ada, "version": 3 }), 1),
+    ] {
+        let statements = recording();
+        done(&app, &token, tool, arguments).await;
+        assert_locked_first(&statements.lock().unwrap(), locks);
+    }
     Ok(())
 }

@@ -7,6 +7,10 @@
 //! its arguments. A change made on an old version, or one the application refuses, answers as input that doesn't pass:
 //! the message under `version` (or `from_version`), or the application's reason under `id` (or `from`). The client
 //! reads the contact as it is now with `contacts_show`.
+//!
+//! A tool that changes something runs in the transaction the MCP server opens around it. It locks the contacts it names
+//! before it reads anything else, the application's answers included, so that two changes of one contact wait for each
+//! other as they do on the routes.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -26,7 +30,7 @@ use crate::messages::{
     SHOW_TOOL, UNAFFILIATE_TOOL, UPDATE_TOOL,
 };
 use crate::shown;
-use crate::writing::lock_database_on_sqlite;
+use crate::writing::lock_ahead;
 use crate::{
     Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, ExportFormat, MergeRefused,
     Seen, Stale, WrittenAffiliation, WrittenContact,
@@ -244,14 +248,15 @@ impl Action {
         }
     }
 
-    /// Asks for the rights first, then reads the arguments, then does what the route does. A tool that changes
-    /// something runs in the transaction the MCP server opens around it: before the change, it reads nothing a second
-    /// change at the same time would make stale, so that one of them waits for the other, as on the routes. Only
-    /// arguments that don't pass make it look for the contacts they name, to answer `404` for one that isn't there
-    /// before their messages; the change itself answers `404` for a contact it doesn't find.
+    /// Locks the contacts a change names first, then asks for the rights, then reads the arguments, then does what the
+    /// route does. A tool that changes something runs in the transaction the MCP server opens around it: the lock is
+    /// its first statement, so that a second change at the same time waits for it before it reads anything, the
+    /// application's answer to who may do it included, as on the routes. Only arguments that don't pass make it look
+    /// for the contacts they name, to answer `404` for one that isn't there before their messages; the change itself
+    /// answers `404` for a contact it doesn't find.
     async fn run<H: ContactsHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
         if self.effect() != Effect::Reads {
-            lock_database_on_sqlite().await?;
+            lock_ahead(contacts_named(&input)).await?;
         }
         let user = holder.contacts_user().or_abort(403)?;
         allowed(user, self.ability()).await?;
@@ -393,6 +398,16 @@ impl<H: ContactsHolder> Tool<H> for ContactsTool<H> {
 async fn allowed<U: ContactsUser>(user: &U, ability: ContactAbility) -> laravel::Result<()> {
     let may = user.may(ContactAbility::View).await? && (ability == ContactAbility::View || user.may(ability).await?);
     laravel::abort_unless(may, 403)
+}
+
+/// The contacts the arguments name by a key, `id`, `from` or `person`, for the lock a change takes first.
+fn contacts_named(input: &Value) -> Vec<ContactId> {
+    ["id", "from", "person"]
+        .into_iter()
+        .filter_map(|key| input.get(key).and_then(Value::as_i64))
+        .filter(|id| *id > 0)
+        .map(ContactId::new)
+        .collect()
 }
 
 /// The key `id` names.

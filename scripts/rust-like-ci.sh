@@ -34,6 +34,10 @@ docker run -d --name "$run-mariadb" --network "$run" --network-alias mariadb \
 until docker exec "$run-postgres" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
 until docker exec "$run-mysql" mysqladmin ping -h 127.0.0.1 -proot >/dev/null 2>&1; do sleep 1; done
 until docker exec "$run-mariadb" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1; do sleep 1; done
+# A database of its own on each server for the tests that empty theirs: two changes at the same time.
+docker exec "$run-postgres" psql -q -U postgres -c 'create database concurrency'
+docker exec "$run-mysql" mysql -uroot -proot -e 'create database concurrency' 2>/dev/null
+docker exec "$run-mariadb" mariadb -uroot -proot -e 'create database concurrency'
 
 # As yourself, so nothing in the repository or the cache belongs to root.
 docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
@@ -44,17 +48,26 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
     -e DATABASE_URL=postgres://postgres:postgres@postgres:5432/laravel \
     "$image" bash -euo pipefail -c '
         step() { echo "== $*"; "$@"; }
+        # The tests the suite leaves out, on a database of their own that CONTACTS_CONCURRENCY hands over.
+        alone() {
+            DATABASE_URL="$1" CONTACTS_CONCURRENCY="$1" \
+                step cargo test --all-features --locked --test contacts -- --ignored --test-threads=1
+        }
         rustc --version
         step cargo fmt --all --check
         step scripts/check-spelling.sh
         step cargo clippy --all-targets --all-features --locked -- -D warnings
         step cargo test --all-features --locked
+        alone postgres://postgres:postgres@postgres:5432/concurrency
         step cargo clippy --all-targets --locked -- -D warnings
         step cargo test --locked
         DATABASE_URL=mysql://root:root@mysql:3306/laravel step cargo test --all-features --locked
-        DATABASE_URL=mysql://root:root@mariadb:3306/laravel step cargo test --all-features --locked
+        alone mysql://root:root@mysql:3306/concurrency
+        DATABASE_URL=mariadb://root:root@mariadb:3306/laravel step cargo test --all-features --locked
+        alone mariadb://root:root@mariadb:3306/concurrency
         # laravel-rust swaps the test copies of an SQLite database unreliably in parallel.
         DATABASE_URL="sqlite:///tmp/contacts.sqlite?mode=rwc" step cargo test --all-features --locked -- --test-threads=1
+        alone "sqlite:///tmp/concurrency.sqlite?mode=rwc"
         RUSTDOCFLAGS="-D warnings" step cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked
         step cargo package --locked --features laravel-rust/database-postgres
     '
