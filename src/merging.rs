@@ -174,44 +174,50 @@ fn checked_address(address: &ContactAddress) -> CheckedAddress {
     }
 }
 
-/// The places of a person at organizations, or the people of an organization.
-fn affiliations_of(contact: &Contact) -> &[Affiliation] {
-    match contact.kind {
-        ContactKind::Organization => &contact.people,
-        _ => &contact.organizations,
-    }
-}
-
 /// Moves the places of the person `from` at organizations, or the people of the organization `from`, to `into`. A
 /// place `into` already has stays, with the function of the other when it has none; the people of `from` come after
 /// those of `into`.
+///
+/// The places are read again here, locked, rather than taken from the contacts read before: a merge of the other side
+/// at the same time, such as of two organizations while two of their people are merged, moves them in between. It
+/// locks the same rows, in the same order, and waits.
 async fn move_affiliations(from: &Contact, into: &Contact) -> laravel::Result<()> {
-    if affiliations_of(from).is_empty() {
+    let is_organization = from.kind == ContactKind::Organization;
+    let (own_side, other_side): (Side, Side) = if is_organization {
+        (|place| place.organization_id, |place| place.person_id)
+    } else {
+        (|place| place.person_id, |place| place.organization_id)
+    };
+    let side = if is_organization {
+        Affiliation::organization_id
+    } else {
+        Affiliation::person_id
+    };
+    let places: Vec<Affiliation> = Affiliation::query()
+        .filter(side.is_in([from.id, into.id]))
+        .order_by(Affiliation::id)
+        .lock_for_update()
+        .get()
+        .await?;
+    let (moving, kept): (Vec<&Affiliation>, Vec<&Affiliation>) =
+        places.iter().partition(|place| own_side(place) == from.id);
+    if moving.is_empty() {
         return Ok(());
     }
-    let is_organization = from.kind == ContactKind::Organization;
-    let other_side = |affiliation: &Affiliation| {
-        if is_organization {
-            affiliation.person_id
-        } else {
-            affiliation.organization_id
-        }
-    };
-    let kept: HashMap<ContactId, &Affiliation> = affiliations_of(into)
-        .iter()
-        .map(|affiliation| (other_side(affiliation), affiliation))
-        .collect();
+    let kept: HashMap<ContactId, &Affiliation> = kept.into_iter().map(|place| (other_side(place), place)).collect();
 
     let mut twice = Vec::new();
-    for affiliation in affiliations_of(from) {
-        let Some(kept) = kept.get(&other_side(affiliation)) else {
+    let mut moved = Vec::new();
+    for place in moving {
+        let Some(kept) = kept.get(&other_side(place)) else {
+            moved.push(place.id);
             continue;
         };
-        twice.push(affiliation.id);
-        if kept.function.is_none() && affiliation.function.is_some() {
+        twice.push(place.id);
+        if kept.function.is_none() && place.function.is_some() {
             db::table("contact_affiliations")
                 .filter(col("id").eq(kept.id))
-                .update(values! { function: affiliation.function.as_deref() })
+                .update(values! { function: place.function.as_deref() })
                 .await?;
         }
     }
@@ -221,28 +227,25 @@ async fn move_affiliations(from: &Contact, into: &Contact) -> laravel::Result<()
             .delete()
             .await?;
     }
-
-    if is_organization {
-        let after_the_last = affiliations_of(into)
-            .iter()
-            .map(|affiliation| affiliation.position + 1)
-            .max()
-            .unwrap_or(0);
-        db::table("contact_affiliations")
-            .filter(col("organization_id").eq(from.id))
-            .update(values! {
-                organization_id: into.id,
-                position: col("position") + after_the_last,
-            })
-            .await?;
-    } else {
-        db::table("contact_affiliations")
-            .filter(col("person_id").eq(from.id))
-            .update(values! { person_id: into.id })
-            .await?;
+    if moved.is_empty() {
+        return Ok(());
     }
+
+    let to_into = if is_organization {
+        let after_the_last = kept.values().map(|place| place.position + 1).max().unwrap_or(0);
+        values! { organization_id: into.id, position: col("position") + after_the_last }
+    } else {
+        values! { person_id: into.id }
+    };
+    db::table("contact_affiliations")
+        .filter(col("id").is_in(&moved))
+        .update(to_into)
+        .await?;
     Ok(())
 }
+
+/// One side of a place: its person or its organization.
+type Side = fn(&Affiliation) -> ContactId;
 
 /// Leads the key of `from`, and of every contact merged into it before, to `into`.
 async fn leave_trail(from: &Contact, into: ContactId) -> laravel::Result<()> {

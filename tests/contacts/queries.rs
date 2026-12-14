@@ -131,9 +131,9 @@ async fn a_place_locks_both_contacts_before_it_reads_or_writes(_app: Application
 
 /// The statements of a merge of two contacts with two email addresses, two phone numbers and a postal address each,
 /// without SQLite's two writes for its locks: begin, two locks with five lists each, the contact, its three lists
-/// deleted and written anew, the trail moved on and added to, the other contact deleted, the contact read back with
+/// deleted and written anew, its places read and locked, the trail moved on and added to, the other contact deleted, the contact read back with
 /// its lists, commit.
-const MERGE_STATEMENTS: usize = 30;
+const MERGE_STATEMENTS: usize = 31;
 
 #[laravel::test(app = common::create_app)]
 async fn a_merge_takes_a_fixed_number_of_statements(_app: Application) -> laravel::Result<()> {

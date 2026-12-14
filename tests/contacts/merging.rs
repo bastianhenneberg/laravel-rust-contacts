@@ -4,9 +4,9 @@ use laravel::db::{self, col, values};
 use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    AddressKind, CONTACT_CHANGED, Contact, ContactId, ContactsMerged, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF,
-    MergeRefused, MergingContacts, Seen, Stale, WrittenAffiliation, WrittenContact, affiliate, find, find_many, merge,
-    resolve, update,
+    AddressKind, CONTACT_CHANGED, Contact, ContactId, ContactKind, ContactsMerged, MERGED_WITH_ANOTHER_KIND,
+    MERGED_WITH_ITSELF, MergeRefused, MergingContacts, Seen, Stale, WrittenAffiliation, WrittenContact, affiliate,
+    find, find_many, merge, resolve, update,
 };
 
 use crate::common::{self, ada, added, address, count, email, field_errors, organization, person, phone};
@@ -317,5 +317,46 @@ async fn the_application_refuses_a_merge_before_anything_is_written(_app: Applic
     assert_eq!(count("contact_affiliations").await?, 1);
     assert_eq!(count("contact_merges").await?, 0);
     events.assert_nothing_dispatched();
+    Ok(())
+}
+
+/// An application that merges the two organizations while the people are merged, after the people's places were read:
+/// what a merge of the organizations does at the same time, in one transaction, so every database sees it.
+fn merging_organizations_meanwhile() -> Application {
+    common::configure()
+        .with_events(|events, _| {
+            events.listen(async |merging: Event<MergingContacts>| -> laravel::Result<()> {
+                if merging.from.kind != ContactKind::Person {
+                    return Ok(());
+                }
+                let organizations: Vec<ContactId> = db::table("contacts")
+                    .filter(col("kind").eq("org"))
+                    .order_by("id")
+                    .pluck("id")
+                    .await?;
+                let (Some(from), Some(into)) = (find(organizations[0]).await?, find(organizations[1]).await?) else {
+                    return Ok(());
+                };
+                merge(from.seen(), into.seen()).await?;
+                Ok(())
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = merging_organizations_meanwhile)]
+async fn people_and_their_organizations_merged_at_once_end_at_one_place(_app: Application) -> laravel::Result<()> {
+    let from_organization = added(organization("Analytical Engines")).await?;
+    let into_organization = added(organization("Analytical Engines Ltd")).await?;
+    let from = added(person("Ada", "King")).await?;
+    let into = added(person("Ada", "Lovelace")).await?;
+    affiliate(from.id, from_organization.id, WrittenAffiliation::default()).await?;
+    affiliate(into.id, into_organization.id, WrittenAffiliation::default()).await?;
+
+    let merged = merge(from.seen(), into.seen()).await?;
+
+    let places: Vec<_> = merged.organizations.iter().map(|place| place.organization_id).collect();
+    assert_eq!(places, [into_organization.id]);
+    assert_eq!(count("contact_affiliations").await?, 1);
     Ok(())
 }
