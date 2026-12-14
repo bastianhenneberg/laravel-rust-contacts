@@ -74,3 +74,17 @@ async fn an_entry_row_keeps_to_its_kinds_and_positions(_app: Application) -> lar
     assert_eq!(db::table("contact_emails").count().await?, 3);
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn the_columns_rows_are_found_by_have_indexes(_app: Application) -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    for (table, columns) in [
+        ("contact_affiliations", &["person_id", "organization_id"][..]),
+        ("contact_affiliations", &["organization_id", "position"][..]),
+        ("contact_merges", &["into_id"][..]),
+    ] {
+        let indexed = connection.schema().has_index(table, columns.to_vec()).await?;
+        assert!(indexed, "{table} {columns:?}");
+    }
+    Ok(())
+}

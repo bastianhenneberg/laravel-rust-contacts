@@ -9,6 +9,9 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             // Always the contact that exists now: merging that one again moves the older rows along.
             table.foreign_id("into_id").references("contacts").cascade_on_delete();
             table.timestamp("merged_at");
+
+            // Each deletion of a contact and each merge looks for the rows that lead to it.
+            table.index("into_id");
         })
         .await
 }
