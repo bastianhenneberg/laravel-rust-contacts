@@ -225,3 +225,18 @@ async fn deleting_either_side_takes_its_places_along(_app: Application) -> larav
     assert_eq!(count("contact_affiliations").await?, 0);
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn a_person_moved_further_down_lands_at_the_place_asked_for(_app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let [ada, byron, charles] = <[Contact; 3]>::try_from(people(&["Ada", "Byron", "Charles"]).await?).unwrap();
+    for someone in [&ada, &byron, &charles] {
+        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+    }
+
+    affiliate(ada.id, engines.id, WrittenAffiliation::at(1)).await?;
+
+    assert_eq!(people_of(engines.id).await?, [byron.id, ada.id, charles.id]);
+    Ok(())
+}
+
