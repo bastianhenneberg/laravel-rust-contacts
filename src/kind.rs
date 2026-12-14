@@ -1,6 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use laravel::Enum;
 use serde::{Deserialize, Serialize};
 
 use crate::ParseError;
@@ -19,7 +20,7 @@ use crate::ParseError;
 /// assert_eq!(ContactKind::Person.as_str(), "individual");
 /// # Ok::<(), laravel_rust_contacts::ParseError>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[non_exhaustive]
 pub enum ContactKind {
     /// A person, with a given and a family name.

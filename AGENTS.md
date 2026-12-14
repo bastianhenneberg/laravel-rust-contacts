@@ -15,14 +15,16 @@ features for the pages and MCP, one switch, the same layout, CI and README as th
 ## Commands
 
 - Lint: `cargo clippy --all-targets --all-features --locked -- -D warnings`
-- Test: `cargo test --all-features --locked`
+- Test: `cargo test --all-features --locked`, against the database `DATABASE_URL` names: PostgreSQL, MySQL, MariaDB
+  or SQLite (`-- --test-threads=1`), each test on a copy of its own. The SQL is meant for all four; CI tests each.
 - Format: `cargo fmt --all`
-- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked`
-- Package: `cargo package --locked`
+- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked`
+- Package: `cargo package --locked --features laravel-rust/database-postgres` (the framework's database crate needs a
+  driver to build)
 - Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker). `cargo shear
   --deny-warnings --locked` finds crates nothing uses.
-- CI's Rust: `scripts/rust-like-ci.sh` runs the Rust job with the Rust CI pins (`.github/rust-version`), in Docker. Run
-  it on a clean checkout: `cargo package` refuses uncommitted changes.
+- CI's Rust: `scripts/rust-like-ci.sh` runs the Rust and database jobs with the Rust CI pins (`.github/rust-version`),
+  in Docker, against databases of its own. Run it on a clean checkout: `cargo package` refuses uncommitted changes.
 
 ## Skills
 
@@ -56,6 +58,8 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   a contact, the application answers through the package's traits and events.
 - Every new dependency is justified (license, maintenance, why the framework doesn't cover it) in a comment next to
   it; `cargo deny check` stays green, and an ignored advisory says why and when it goes.
+- Every change of a contact keeps one order: transaction, lock the contact's row, read, check, write. A test with
+  `db::listen` holds it.
 - No dead code, leftovers or comments that narrate the code; comments only for a non-obvious *why*.
 - Every text exists in English and German.
 - The country codes in `src/country.rs` follow Debian's iso-codes (`iso_3166-1.json`), which follows the ISO 3166

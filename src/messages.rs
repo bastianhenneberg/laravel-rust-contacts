@@ -17,4 +17,18 @@ laravel_rust_support::messages! {
         Enter it with + and its country code, such as +49.";
     /// The error for text that isn't a country code of ISO 3166-1.
     COUNTRY_CODE_UNKNOWN = "Enter a two-letter country code of ISO 3166-1, such as DE.";
+    /// The error under `given_name` for a person with neither a given nor a family name nor an email address.
+    PERSON_NAME_REQUIRED = "Enter a given name, a family name or an email address.";
+    /// The error under `name` for a person written with an organization's name.
+    PERSON_WITHOUT_ORGANIZATION_NAME = "A person has a given and a family name, not an organization's name.";
+    /// The error under `name` for an organization without its name.
+    ORGANIZATION_NAME_REQUIRED = "Enter the organization's name.";
+    /// The error under `given_name` for an organization written with a person's given or family name.
+    ORGANIZATION_WITHOUT_PERSON_NAMES = "An organization has one name, not a given and a family name.";
+    /// The error for an email address that a contact lists twice, in any case.
+    EMAIL_ADDRESS_LISTED_TWICE = "This email address is listed twice.";
+    /// The error for a phone number that a contact lists twice, in any way of writing it.
+    PHONE_NUMBER_LISTED_TWICE = "This phone number is listed twice.";
+    /// The answer to a change of a contact that someone else changed since it was read.
+    CONTACT_CHANGED = "Someone else has changed this contact in the meantime. Reload it to see their change.";
 }

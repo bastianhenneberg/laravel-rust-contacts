@@ -142,6 +142,33 @@ impl PhoneNumber {
     }
 }
 
+/// The digits a stored number may hold of a word of a search, when the word looks like a part of a phone number:
+/// digits, a leading `+`, and the `-` and `.` people group numbers with. A stored number is searched as its digits in
+/// E.164 form, so the word is searched without `+`, `00` and its separators, and a word starting with the default
+/// country's trunk prefix, such as Germany's `0` in `040`, also with the country code in its place, `4940`.
+pub(crate) fn searched_numbers(word: &str, default_country: CountryCode) -> Vec<String> {
+    let rest = word.strip_prefix('+').unwrap_or(word);
+    let is_number = rest.chars().any(|character| character.is_ascii_digit())
+        && rest
+            .chars()
+            .all(|character| character.is_ascii_digit() || matches!(character, '-' | '.'));
+    if !is_number {
+        return Vec::new();
+    }
+    let digits: String = rest.chars().filter(char::is_ascii_digit).collect();
+    if rest.len() < word.len() {
+        return vec![digits];
+    }
+    if let Some(after) = digits.strip_prefix("00") {
+        return vec![after.to_owned()];
+    }
+    let national = DATABASE.by_id(default_country.as_str()).and_then(|plan| {
+        let trunk = plan.national_prefix()?;
+        Some(format!("{}{}", plan.country_code(), digits.strip_prefix(trunk)?))
+    });
+    [Some(digits), national].into_iter().flatten().collect()
+}
+
 /// The numbering plan of the country a number without its country code belongs to.
 fn numbering_plan(default_country: CountryCode) -> Result<country::Id, ParseError> {
     let Ok(plan) = default_country.as_str().parse() else {
@@ -256,6 +283,26 @@ impl<'de> Deserialize<'de> for PhoneNumber {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_searched_number_is_looked_for_as_its_stored_digits() {
+        let germany = CountryCode::GERMANY;
+        assert_eq!(searched_numbers("040", germany), ["040", "4940"]);
+        assert_eq!(searched_numbers("040-123.456", germany), ["040123456", "4940123456"]);
+        assert_eq!(searched_numbers("+4940", germany), ["4940"]);
+        assert_eq!(searched_numbers("004940", germany), ["4940"]);
+        assert_eq!(searched_numbers("123", germany), ["123"]);
+        assert_eq!(searched_numbers("12", germany), ["12"]);
+        assert_eq!(searched_numbers("+", germany), Vec::<String>::new());
+        assert_eq!(searched_numbers("a1", germany), Vec::<String>::new());
+        assert_eq!(searched_numbers("muller", germany), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_country_without_trunk_prefix_searches_the_digits_alone() {
+        let italy = CountryCode::parse("IT").unwrap();
+        assert_eq!(searched_numbers("06123", italy), ["06123"]);
+    }
 
     fn country(code: &str) -> CountryCode {
         CountryCode::parse(code).unwrap()

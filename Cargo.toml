@@ -11,9 +11,19 @@ keywords = ["laravel", "contacts", "address-book", "vcard", "crm"]
 categories = ["web-programming"]
 # Until its first release, the crate lives in a private repository.
 publish = false
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+include = ["/src/**", "/database/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+
+# Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
+# Postgres.
+[package.metadata.docs.rs]
+features = ["laravel-rust/database-postgres"]
+
+# The migrations are loaded by `laravel::db::migrations!` from their folders, not through `mod` lines.
+[package.metadata.cargo-shear]
+ignored-paths = ["database/migrations/*.rs"]
 
 [dependencies]
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
 # What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
 # bring): the messages the value types answer with, under their names.
 laravel-rust-support = "0.1.2"
@@ -33,10 +43,18 @@ phonenumber = "0.3.10"
 # The confusables skeleton of UTS #39 (MIT/Apache-2.0, unicode-rs, the crate rustc uses for confusable identifiers;
 # tables of Unicode 18), which ICU4X doesn't offer: a domain label that looks like an ASCII one is written in ASCII.
 unicode-security = "0.1"
+# Unicode normalization (MIT/Apache-2.0, unicode-rs), which unicode-security already brings: a name is searched without
+# its accents, so `muller` finds `Müller` on every database, whatever its collation.
+unicode-normalization = "0.1.26"
 
 [dev-dependencies]
-# The framework's own `email` rule, which `EmailAddress` must agree with.
-laravel-rust = { version = "0.3.0", default-features = false }
+# The tests run on every database the framework supports.
+laravel-rust = { version = "0.3.0", default-features = false, features = [
+    "database",
+    "database-postgres",
+    "database-mysql",
+    "database-sqlite",
+] }
 # Runs the framework's validation, which is async, in a test (MIT, comes with the framework).
 tokio = { version = "1", features = ["macros", "rt"] }
 # How the values are written as JSON (MIT/Apache-2.0, comes with the framework).

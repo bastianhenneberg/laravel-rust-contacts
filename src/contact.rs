@@ -1,0 +1,93 @@
+//! A contact: a person or an organization, with its email addresses, phone numbers and postal addresses.
+
+use std::fmt;
+
+use laravel::Newtype;
+use laravel::model::{HasMany, model};
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::{ContactAddress, ContactEmail, ContactKind, ContactPhone};
+
+/// The key of a contact, which an application stores where it points at one (`customers.contact_id`).
+///
+/// A type of its own, so a contact's key can't be passed where a user's or a customer's belongs.
+///
+/// ```
+/// use laravel_rust_contacts::ContactId;
+///
+/// let id = ContactId::new(42);
+///
+/// assert_eq!(id.get(), 42);
+/// assert_eq!(id.to_string(), "42");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Newtype)]
+#[serde(transparent)]
+pub struct ContactId(i64);
+
+impl ContactId {
+    /// The key `id`, as an application stored it.
+    #[must_use]
+    pub const fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    /// The key as a number.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl fmt::Display for ContactId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A person or an organization in the address book.
+///
+/// Read it through [`find`](crate::find), [`find_many`](crate::find_many), [`search`](crate::search) or
+/// [`with_email`](crate::with_email), which load its email addresses, phone numbers and postal addresses, each in
+/// the order the contact prefers. Change it only through [`create`](crate::create), [`update`](crate::update) and
+/// [`delete`](crate::delete): they keep its version, its folded name and its search words in step, and tell the
+/// application what changed.
+#[model(table = "contacts")]
+#[derive(PartialEq)]
+#[non_exhaustive]
+pub struct Contact {
+    /// The contact's key.
+    pub id: ContactId,
+    /// The contact's UID of vCard, for the world outside: an export carries it, and an import finds the contact by it.
+    pub uid: Uuid,
+    /// A person or an organization.
+    pub kind: ContactKind,
+    /// A person's given name.
+    pub given_name: Option<String>,
+    /// A person's family name.
+    pub family_name: Option<String>,
+    /// An organization's name.
+    pub name: Option<String>,
+    /// The name the contact is shown with: an organization's name, a person's given and family name, or, for a person
+    /// without either, the first email address.
+    pub display_name: String,
+    /// A note about the contact.
+    pub note: Option<String>,
+    /// Counts the contact's changes. A change names the version it was made on, and is refused when the contact has
+    /// changed since: no one overwrites what someone else saved in between.
+    pub version: i64,
+    /// When the contact was added.
+    pub created_at: Timestamp,
+    /// When the contact last changed.
+    pub updated_at: Timestamp,
+    /// The email addresses, the first the one to write to.
+    #[has_many]
+    pub emails: HasMany<ContactEmail>,
+    /// The phone numbers, the first the one to call.
+    #[has_many]
+    pub phones: HasMany<ContactPhone>,
+    /// The postal addresses; the first of a kind is the one used for it.
+    #[has_many]
+    pub addresses: HasMany<ContactAddress>,
+}

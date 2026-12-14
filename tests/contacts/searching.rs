@@ -1,0 +1,150 @@
+use laravel::testing::prelude::*;
+use laravel_rust_contacts::{Contact, ContactKind, WrittenContact, search};
+
+use crate::common::{self, added, email, organization, person, phone};
+
+async fn found(text: &str) -> laravel::Result<Vec<String>> {
+    let page = search(text).paginate(50).await?;
+    Ok(page
+        .into_items()
+        .into_iter()
+        .map(|contact: Contact| contact.display_name)
+        .collect())
+}
+
+async fn address_book() -> laravel::Result<()> {
+    added(WrittenContact {
+        emails: vec![email("j.mueller@example.com")],
+        phones: vec![phone("040 123456")],
+        ..person("Jürgen", "Müller")
+    })
+    .await?;
+    added(WrittenContact {
+        phones: vec![phone("+44 20 7946 0958")],
+        ..person("Ada", "Lovelace")
+    })
+    .await?;
+    added(person("Grete", "Straße")).await?;
+    added(organization("Müller & Söhne GmbH")).await?;
+    added(person("Анна", "Иванова")).await?;
+    added(person("100%", "Sure_Thing")).await?;
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn case_and_accents_dont_count(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(found("muller").await?, ["Jürgen Müller", "Müller & Söhne GmbH"]);
+    assert_eq!(found("MÜLLER").await?, ["Jürgen Müller", "Müller & Söhne GmbH"]);
+    assert_eq!(found("strasse").await?, ["Grete Straße"]);
+    assert_eq!(found("STRAẞE").await?, ["Grete Straße"]);
+    assert_eq!(found("иван").await?, ["Анна Иванова"]);
+    assert_eq!(found("mueller").await?, ["Jürgen Müller", "Müller & Söhne GmbH"]);
+    assert_eq!(found("juergen MUELLER").await?, ["Jürgen Müller"]);
+    assert_eq!(found("soehne").await?, ["Müller & Söhne GmbH"]);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn every_word_has_to_be_found(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(found("müller jürgen").await?, ["Jürgen Müller"]);
+    assert_eq!(found("müller söhne").await?, ["Müller & Söhne GmbH"]);
+    assert_eq!(found("müller lovelace").await?, Vec::<String>::new());
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn email_addresses_are_searched(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(found("j.mueller@").await?, ["Jürgen Müller"]);
+    assert_eq!(found("EXAMPLE.com").await?, ["Jürgen Müller"]);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_number_is_found_however_it_is_written(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    for written in [
+        "040",
+        "040-123456",
+        "+4940123",
+        "004940",
+        "123456",
+        "4940",
+        "+44 20",
+        "7946",
+    ] {
+        let expected: &[&str] = match written {
+            "+44 20" | "7946" => &["Ada Lovelace"],
+            _ => &["Jürgen Müller"],
+        };
+        assert_eq!(found(written).await?, expected, "{written}");
+    }
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn pattern_characters_are_searched_as_text(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(found("100%").await?, ["100% Sure_Thing"]);
+    assert_eq!(found("sure_thing").await?, ["100% Sure_Thing"]);
+    assert_eq!(found("%").await?.len(), 6);
+    assert_eq!(found("_").await?.len(), 6);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn an_empty_search_finds_everyone_in_name_order(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(
+        found("  ").await?,
+        [
+            "Ada Lovelace",
+            "Jürgen Müller",
+            "Müller & Söhne GmbH",
+            "Grete Straße",
+            "100% Sure_Thing",
+            "Анна Иванова",
+        ]
+    );
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_search_keeps_to_one_kind(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    let organizations = search("müller").kind(ContactKind::Organization).paginate(50).await?;
+
+    assert_eq!(organizations.items().len(), 1);
+    assert_eq!(organizations.items()[0].display_name, "Müller & Söhne GmbH");
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn pages_follow_each_other_without_gaps_among_equal_names(_app: Application) -> laravel::Result<()> {
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        ids.push(added(person("Sam", "Smith")).await?.id);
+    }
+
+    let first = search("smith").page(1).paginate(2).await?;
+    let second = search("smith").page(2).paginate(2).await?;
+    let third = search("smith").page(3).paginate(2).await?;
+
+    let paged: Vec<_> = [first.items(), second.items(), third.items()]
+        .into_iter()
+        .flatten()
+        .map(|contact| contact.id)
+        .collect();
+    assert_eq!(paged, ids);
+    assert_eq!(first.total(), 5);
+    Ok(())
+}

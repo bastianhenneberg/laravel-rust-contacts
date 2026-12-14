@@ -1,0 +1,286 @@
+//! Adding, changing and deleting contacts: each in one transaction, in the same steps — lock the row, read what the
+//! checks need, check, write — and each told to the application by an event.
+
+use std::fmt;
+
+use laravel::db::{self, Values, col, values};
+use laravel::errors::Status;
+
+use crate::events::{ContactCreated, ContactDeleted, ContactUpdated};
+use crate::messages::CONTACT_CHANGED;
+use crate::reading::{loaded, with_channels};
+use crate::settings::Settings;
+use crate::written::{Checked, WrittenContact};
+use crate::{Contact, ContactId, EmailAddress, PhoneNumber};
+
+/// A contact just added, and the contacts that may be the same one.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Created {
+    /// The contact as stored.
+    pub contact: Contact,
+    /// Other contacts with one of its email addresses or phone numbers: perhaps someone added it before. A hint to
+    /// show, not an error: two people may share an office's phone.
+    pub possible_duplicates: Vec<PossibleDuplicate>,
+}
+
+/// Another contact that shares an email address or a phone number with one just added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PossibleDuplicate {
+    /// The other contact.
+    pub id: ContactId,
+    /// The name it is shown with.
+    pub display_name: String,
+    /// What both have.
+    pub shares: Shared,
+}
+
+/// What two contacts have in common.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Shared {
+    /// An email address, in any case.
+    EmailAddress(EmailAddress),
+    /// A phone number, written in any way.
+    PhoneNumber(PhoneNumber),
+}
+
+/// The answer to a change made on an old version of a contact: someone else changed it in between.
+///
+/// It answers `409 Conflict`, and carries the contact as it is now, so whoever made the change can see what changed
+/// and make theirs again. Its message is [`CONTACT_CHANGED`].
+#[derive(Debug, Status)]
+#[status(409)]
+#[non_exhaustive]
+pub struct Stale {
+    /// The contact as it is now.
+    pub current: Box<Contact>,
+}
+
+impl fmt::Display for Stale {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(CONTACT_CHANGED)
+    }
+}
+
+impl std::error::Error for Stale {}
+
+/// Adds a contact.
+///
+/// # Errors
+///
+/// - A validation error (`422`) when the contact doesn't pass its checks, each message under its field, such as
+///   `emails.1.address`.
+/// - The database's error.
+pub async fn create(written: WrittenContact) -> laravel::Result<Created> {
+    let settings = laravel::resolve::<Settings>().await?;
+    let checked = written.checked(settings.default_country).await?;
+
+    let contact = db::transaction(async |_| {
+        let row = contact_row(&checked)
+            .set("uid", laravel::str::uuid7())
+            .set("created_at", laravel::now());
+        let id = ContactId::new(db::table("contacts").insert_get_id(row, "id").await?);
+        insert_channels(id, &checked).await?;
+        let contact = loaded(id).await?;
+        ContactCreated {
+            contact: contact.clone(),
+        }
+        .dispatch()
+        .await?;
+        Ok(contact)
+    })
+    .await?;
+    let possible_duplicates = possible_duplicates(&contact).await?;
+
+    Ok(Created {
+        contact,
+        possible_duplicates,
+    })
+}
+
+/// Changes a contact into `written`, made on the contact's version `seen_version`.
+///
+/// The contact becomes what `written` holds, its lists included: an entry it leaves out is gone afterwards, an empty
+/// field is empty. That is safe because a change made on an older version is refused.
+///
+/// # Errors
+///
+/// - `404` when there is no contact `id`.
+/// - [`Stale`] (`409`) when the contact is no longer at `seen_version`.
+/// - A validation error (`422`) when the contact doesn't pass its checks.
+/// - The database's error.
+pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -> laravel::Result<Contact> {
+    let settings = laravel::resolve::<Settings>().await?;
+
+    db::transaction(async |_| {
+        let before = locked(id, seen_version).await?;
+        let checked = written.clone().checked(settings.default_country).await?;
+
+        let row = contact_row(&checked).set("version", col("version") + 1);
+        db::table("contacts").filter(col("id").eq(id)).update(row).await?;
+        for table in ["contact_emails", "contact_phones", "contact_addresses"] {
+            db::table(table).filter(col("contact_id").eq(id)).delete().await?;
+        }
+        insert_channels(id, &checked).await?;
+
+        let after = loaded(id).await?;
+        ContactUpdated {
+            before,
+            after: after.clone(),
+        }
+        .dispatch()
+        .await?;
+        Ok(after)
+    })
+    .await
+}
+
+/// Deletes a contact, with its email addresses, phone numbers and postal addresses, made on its version
+/// `seen_version`.
+///
+/// # Errors
+///
+/// - `404` when there is no contact `id`.
+/// - [`Stale`] (`409`) when the contact is no longer at `seen_version`: someone changed what is about to be deleted.
+/// - The database's error.
+pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let contact = locked(id, seen_version).await?;
+        db::table("contacts").filter(col("id").eq(id)).delete().await?;
+        ContactDeleted { contact }.dispatch().await?;
+        Ok(())
+    })
+    .await
+}
+
+/// The contact `id` locked against other changes until the transaction ends, when it is still at `seen_version`.
+async fn locked(id: ContactId, seen_version: i64) -> laravel::Result<Contact> {
+    let contact = with_channels().lock_for_update().find_or_fail(id).await?;
+    if contact.version != seen_version {
+        return Err(Stale {
+            current: Box::new(contact),
+        }
+        .into());
+    }
+    Ok(contact)
+}
+
+/// The contact's own columns as `checked` has them.
+fn contact_row(checked: &Checked) -> Values {
+    values! {
+        kind: checked.kind,
+        given_name: checked.given_name.as_deref(),
+        family_name: checked.family_name.as_deref(),
+        name: checked.name.as_deref(),
+        display_name: checked.display_name.as_str(),
+        sort_key: checked.sort_key.as_str(),
+        search_text: checked.search_text.as_str(),
+        note: checked.note.as_deref(),
+        updated_at: laravel::now(),
+    }
+}
+
+/// Stores the lists of `checked` for the contact `id`, each in its order.
+async fn insert_channels(id: ContactId, checked: &Checked) -> laravel::Result<()> {
+    let emails: Vec<Values> = checked
+        .emails
+        .iter()
+        .zip(0_i16..)
+        .map(|((address, kind), position)| {
+            values! {
+                contact_id: id,
+                address: address,
+                address_lower: address.to_lowercase(),
+                kind: *kind,
+                position: position,
+            }
+        })
+        .collect();
+    let phones: Vec<Values> = checked
+        .phones
+        .iter()
+        .zip(0_i16..)
+        .map(|((number, kind), position)| {
+            values! {
+                contact_id: id,
+                number: number,
+                e164: number.e164(),
+                kind: *kind,
+                position: position,
+            }
+        })
+        .collect();
+    let addresses: Vec<Values> = checked
+        .addresses
+        .iter()
+        .zip(0_i16..)
+        .map(|(address, position)| {
+            values! {
+                contact_id: id,
+                kind: address.kind,
+                label: address.label.as_deref(),
+                street: address.street.as_str(),
+                extended: address.extended.as_deref(),
+                postal_code: address.postal_code.as_deref(),
+                locality: address.locality.as_str(),
+                region: address.region.as_deref(),
+                country: address.country,
+                position: position,
+            }
+        })
+        .collect();
+
+    for (table, rows) in [
+        ("contact_emails", emails),
+        ("contact_phones", phones),
+        ("contact_addresses", addresses),
+    ] {
+        if !rows.is_empty() {
+            db::table(table).insert(rows).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The other contacts that have one of the contact's email addresses or phone numbers, in the order of their names.
+async fn possible_duplicates(contact: &Contact) -> laravel::Result<Vec<PossibleDuplicate>> {
+    let addresses: Vec<String> = contact.emails.iter().map(|email| email.address_lower.clone()).collect();
+    let numbers: Vec<&str> = contact.phones.iter().map(|phone| phone.e164.as_str()).collect();
+    let mut found = Vec::new();
+
+    if !addresses.is_empty() {
+        let rows: Vec<(ContactId, String, EmailAddress)> = db::table("contact_emails")
+            .join("contacts", col("contacts.id").eq(col("contact_emails.contact_id")))
+            .filter(col("contact_emails.address_lower").is_in(&addresses))
+            .filter(col("contacts.id").ne(contact.id))
+            .select(["contacts.id", "contacts.display_name", "contact_emails.address"])
+            .order_by("contacts.sort_key")
+            .order_by("contacts.id")
+            .get()
+            .await?;
+        found.extend(rows.into_iter().map(|(id, display_name, address)| PossibleDuplicate {
+            id,
+            display_name,
+            shares: Shared::EmailAddress(address),
+        }));
+    }
+    if !numbers.is_empty() {
+        let rows: Vec<(ContactId, String, PhoneNumber)> = db::table("contact_phones")
+            .join("contacts", col("contacts.id").eq(col("contact_phones.contact_id")))
+            .filter(col("contact_phones.e164").is_in(&numbers))
+            .filter(col("contacts.id").ne(contact.id))
+            .select(["contacts.id", "contacts.display_name", "contact_phones.number"])
+            .order_by("contacts.sort_key")
+            .order_by("contacts.id")
+            .get()
+            .await?;
+        found.extend(rows.into_iter().map(|(id, display_name, number)| PossibleDuplicate {
+            id,
+            display_name,
+            shares: Shared::PhoneNumber(number),
+        }));
+    }
+    Ok(found)
+}

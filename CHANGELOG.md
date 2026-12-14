@@ -13,3 +13,13 @@ All notable changes to this crate are documented here. The format follows
   such as `tel:+16502530000;ext=12`, which stays the same when the metadata groups a number otherwise) and `CountryCode`
   (ISO 3166-1 alpha-2).
 - `ParseError` and `MESSAGES`: the errors of those values under their names, for an application's translations.
+- The tables of a contact and its lists, added by `ContactsServiceProvider`: `contacts`, `contact_emails`,
+  `contact_phones` and `contact_addresses`, with checks in the database for what each column may hold, and on
+  PostgreSQL a trigram index for searching.
+- `create`, `update` and `delete`, each in one transaction that locks the contact before it reads, checks and writes:
+  a change made on an older version is refused with `Stale` (`409`), input that doesn't pass with each message under
+  its field (`422`). `create` names other contacts with the same email address or phone number as possible
+  duplicates. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application.
+- `find`, `find_many`, `with_email` and `search`: contacts with their lists in one query per table, and a search that
+  ignores case and accents, finds `Müller` by `mueller`, a phone number however it was written, and pages in a fixed
+  order.

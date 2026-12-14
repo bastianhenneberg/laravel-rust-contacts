@@ -5,8 +5,8 @@ and postal addresses, in the application's own database.
 
 This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](README.de.md)
 
-**In development.** Nothing is released yet. So far the crate holds a contact's values; tables, search, merging,
-pages and MCP tools follow. Report vulnerabilities as described in
+**In development.** Nothing is released yet. So far the crate holds a contact's values, its tables, and adding,
+changing, deleting, reading and searching contacts; merging, pages and MCP tools follow. Report vulnerabilities as described in
 [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md).
 
 ## A contact's values
@@ -27,7 +27,48 @@ doesn't look like an ASCII label, such as `раураӏ` in Cyrillic alone; any 
 around it ignored. A text that doesn't parse answers with a `ParseError`, whose message is one of `MESSAGES`, under the
 name an application translates it by.
 
+## Contacts in the application's database
+
+`ContactsServiceProvider` adds the tables to the application's migrations: `contacts`, and `contact_emails`,
+`contact_phones` and `contact_addresses` with a contact's lists, each entry at its position. The first entry is the one
+to use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm` extension, so
+the application's migrations need a database user that may create it: the database's owner does since PostgreSQL 13.
+
+```rust
+providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));
+```
+
+The country is the one a phone number without its country code belongs to; without one, Germany.
+
+| Function | What it does |
+|---|---|
+| `create(written)` | Adds a `WrittenContact`, and names other contacts with one of its email addresses or phone numbers as `possible_duplicates` |
+| `update(id, seen_version, written)` | Makes the contact what `written` holds, its lists included, when it is still at `seen_version` |
+| `delete(id, seen_version)` | Deletes the contact with its lists, when it is still at `seen_version` |
+| `find(id)`, `find_many(&ids)` | Reads contacts with their lists: four queries, however many |
+| `with_email(&address)` | The contacts with an email address, in any case |
+| `search("müller 040").kind(..).page(..).paginate(25)` | A page of the contacts each word of the text is found in |
+
+Each change runs in one transaction that first locks the contact's row, then checks, then writes. A change made on an
+older version is refused with `Stale`, which answers `409 Conflict` and carries the contact as it is now; a contact that
+isn't there answers `404` before its input is read; input that doesn't pass answers `422` with each message under its
+field, such as `emails.1.address`. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application;
+a listener with `#[listener(at_dispatch)]` runs in the change's transaction, and its error undoes the change.
+
+A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. A word of digits finds a
+phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.
+Contacts come in the order of their names, family name first, and among equal names in the order they were added.
+
+Write contacts only through these functions: they keep the columns a search and the order read from.
+
 ## Limitations
+
+- On PostgreSQL a search uses a trigram index. MySQL, MariaDB and SQLite have no index for a search inside words and
+  read every contact; with tens of thousands of contacts, use PostgreSQL.
+- Contacts are sorted by their folded names in the database's collation: names with punctuation or in different
+  scripts may come in another order on another database.
+- A label in Cyrillic that looks like an ASCII one is shown in Unicode under a Cyrillic top-level domain, as browsers
+  show it: `a@раураӏ.com.рф` appears as `a@раураӏ.com.рф`, which reads like `paypal.com` followed by `.рф`.
 
 - `EmailAddress` refuses one kind of address the framework's `email` rule accepts: one with a character that can't be
   seen or that turns the text around, such as a zero-width space or a right-to-left override, as it would show as
@@ -45,8 +86,8 @@ name an application translates it by.
 ## Developing
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
-`cargo test --all-features --locked`, `cargo deny check`. `scripts/rust-like-ci.sh` runs CI's Rust job in Docker with
-the Rust CI pins.
+`cargo test --all-features --locked` with `DATABASE_URL` naming a PostgreSQL, MySQL, MariaDB or SQLite database,
+`cargo deny check`. `scripts/rust-like-ci.sh` runs CI's Rust and database jobs in Docker with the Rust CI pins.
 
 ## License
 

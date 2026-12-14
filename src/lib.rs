@@ -36,19 +36,38 @@
     clippy::must_use_candidate
 )]
 
+mod channels;
+mod columns;
+mod contact;
 mod country;
 mod email;
 mod error;
+mod events;
+mod folding;
 mod kind;
 mod messages;
 mod phone;
+mod provider;
+mod reading;
+mod settings;
+mod writing;
+mod written;
 
+pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, EmailKind, PhoneKind};
+pub use contact::{Contact, ContactId};
 pub use country::CountryCode;
 pub use email::EmailAddress;
 pub use error::ParseError;
+pub use events::{ContactCreated, ContactDeleted, ContactUpdated};
 pub use kind::ContactKind;
 pub use messages::{
-    COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, KIND_UNKNOWN, MESSAGES, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID,
+    CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, KIND_UNKNOWN, MESSAGES,
+    ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
+    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE,
     PHONE_NUMBER_WITHOUT_COUNTRY,
 };
 pub use phone::PhoneNumber;
+pub use provider::ContactsServiceProvider;
+pub use reading::{Search, find, find_many, search, with_email};
+pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
+pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};

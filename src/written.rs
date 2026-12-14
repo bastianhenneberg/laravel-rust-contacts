@@ -1,0 +1,328 @@
+//! A contact as someone writes it, in a form, as JSON, through MCP or on the console, and the checks it passes before
+//! it is stored.
+
+use laravel::validation::{InvalidInput, Validate};
+
+use crate::folding::{fold, fold_umlauts};
+use crate::messages::{
+    EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
+    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE,
+};
+use crate::{AddressKind, ContactKind, CountryCode, EmailAddress, EmailKind, PhoneKind, PhoneNumber};
+
+/// The longest a sort key is: the column's length.
+const SORT_KEY_LENGTH: usize = 254;
+
+/// A contact as someone writes it, in a form, as JSON, through MCP or on the console.
+///
+/// Its kind, its names, its email addresses, phone numbers and postal addresses, and a note. Each list is in the order
+/// the contact prefers; the first entry is the one to use.
+///
+/// It is the whole contact, as a form shows it: what it leaves out or leaves empty, the contact doesn't have after
+/// [`update`](crate::update). Text arrives as people typed it; the package reads the values into their types and
+/// answers what it can't read under the field's path, such as `emails.1.address`.
+///
+/// ```
+/// use laravel_rust_contacts::{ContactKind, EmailKind, WrittenContact, WrittenEmail};
+///
+/// let contact = WrittenContact {
+///     given_name: Some("Ada".to_owned()),
+///     family_name: Some("Lovelace".to_owned()),
+///     emails: vec![WrittenEmail { address: "ada@example.com".to_owned(), kind: EmailKind::Work }],
+///     ..WrittenContact::new(ContactKind::Person)
+/// };
+/// ```
+#[laravel::input]
+#[derive(Clone, Debug)]
+pub struct WrittenContact {
+    /// A person or an organization.
+    pub kind: ContactKind,
+    /// A person's given name.
+    #[validate(max_length(120))]
+    pub given_name: Option<String>,
+    /// A person's family name.
+    #[validate(max_length(120))]
+    pub family_name: Option<String>,
+    /// An organization's name.
+    #[validate(max_length(200))]
+    pub name: Option<String>,
+    /// The email addresses, the first the one to write to.
+    #[validate(max_items(20))]
+    #[serde(default)]
+    pub emails: Vec<WrittenEmail>,
+    /// The phone numbers, the first the one to call. A number without its country code belongs to the default
+    /// country the application chose.
+    #[validate(max_items(20))]
+    #[serde(default)]
+    pub phones: Vec<WrittenPhone>,
+    /// The postal addresses; the first of a kind is the one used for it.
+    #[validate(max_items(20))]
+    #[serde(default)]
+    pub addresses: Vec<WrittenAddress>,
+    /// A note about the contact.
+    #[validate(max_length(10_000))]
+    pub note: Option<String>,
+}
+
+impl WrittenContact {
+    /// A contact of `kind` with nothing written yet, to fill in field by field.
+    #[must_use]
+    pub const fn new(kind: ContactKind) -> Self {
+        Self {
+            kind,
+            given_name: None,
+            family_name: None,
+            name: None,
+            emails: Vec::new(),
+            phones: Vec::new(),
+            addresses: Vec::new(),
+            note: None,
+        }
+    }
+}
+
+/// An email address as someone writes it.
+#[laravel::input]
+#[derive(Clone, Debug)]
+pub struct WrittenEmail {
+    /// The address, such as `ada@example.com`.
+    #[validate(required)]
+    pub address: String,
+    /// What it is for.
+    pub kind: EmailKind,
+}
+
+/// A phone number as someone writes it.
+#[laravel::input]
+#[derive(Clone, Debug)]
+pub struct WrittenPhone {
+    /// The number, such as `040 123456` or `+49 40 123456`.
+    #[validate(required)]
+    pub number: String,
+    /// What it is for.
+    pub kind: PhoneKind,
+}
+
+/// A postal address as someone writes it.
+#[laravel::input]
+#[derive(Clone, Debug)]
+pub struct WrittenAddress {
+    /// What it is for.
+    pub kind: AddressKind,
+    /// A name for the address, such as "Warehouse North".
+    #[validate(max_length(120))]
+    pub label: Option<String>,
+    /// Street and number.
+    #[validate(required, max_length(200))]
+    pub street: String,
+    /// A line more, such as a floor or "c/o".
+    #[validate(max_length(200))]
+    pub extended: Option<String>,
+    /// The postal code, where the country has them.
+    #[validate(max_length(16))]
+    pub postal_code: Option<String>,
+    /// The town or city.
+    #[validate(required, max_length(120))]
+    pub locality: String,
+    /// The state, province or region, where the country writes one.
+    #[validate(max_length(120))]
+    pub region: Option<String>,
+    /// The country as a code of ISO 3166-1, such as `DE`.
+    #[validate(required)]
+    pub country: String,
+}
+
+/// A written contact whose values are read into their types, with what the package derives from them.
+pub(crate) struct Checked {
+    pub(crate) kind: ContactKind,
+    pub(crate) given_name: Option<String>,
+    pub(crate) family_name: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) note: Option<String>,
+    pub(crate) emails: Vec<(EmailAddress, EmailKind)>,
+    pub(crate) phones: Vec<(PhoneNumber, PhoneKind)>,
+    pub(crate) addresses: Vec<CheckedAddress>,
+    pub(crate) display_name: String,
+    pub(crate) sort_key: String,
+    pub(crate) search_text: String,
+}
+
+/// A written postal address with its country read.
+pub(crate) struct CheckedAddress {
+    pub(crate) kind: AddressKind,
+    pub(crate) label: Option<String>,
+    pub(crate) street: String,
+    pub(crate) extended: Option<String>,
+    pub(crate) postal_code: Option<String>,
+    pub(crate) locality: String,
+    pub(crate) region: Option<String>,
+    pub(crate) country: CountryCode,
+}
+
+impl WrittenContact {
+    /// Checks the contact and reads its values. What fails, it answers as the framework's validation does, with each
+    /// message under its field.
+    pub(crate) async fn checked(self, default_country: CountryCode) -> laravel::Result<Checked> {
+        self.validate().await?;
+        let mut errors = InvalidInput::new();
+
+        let given_name = filled(self.given_name);
+        let family_name = filled(self.family_name);
+        let name = filled(self.name);
+        let emails = read_emails(self.emails, &mut errors);
+        let phones = read_phones(self.phones, default_country, &mut errors);
+        let addresses = read_addresses(self.addresses, &mut errors);
+
+        match self.kind {
+            ContactKind::Organization => {
+                if name.is_none() {
+                    errors.add("name", ORGANIZATION_NAME_REQUIRED);
+                }
+                if given_name.is_some() || family_name.is_some() {
+                    errors.add("given_name", ORGANIZATION_WITHOUT_PERSON_NAMES);
+                }
+            }
+            ContactKind::Person => {
+                if name.is_some() {
+                    errors.add("name", PERSON_WITHOUT_ORGANIZATION_NAME);
+                }
+                if given_name.is_none() && family_name.is_none() && emails.is_empty() {
+                    errors.add("given_name", PERSON_NAME_REQUIRED);
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors.into());
+        }
+
+        let (display_name, sort_key) = match (self.kind, &name) {
+            (ContactKind::Organization, Some(name)) => (name.clone(), fold(name)),
+            _ => person_names(given_name.as_deref(), family_name.as_deref(), &emails),
+        };
+        let search_text = search_text([&given_name, &family_name, &name], &emails, &phones);
+
+        Ok(Checked {
+            kind: self.kind,
+            given_name,
+            family_name,
+            name,
+            note: filled(self.note),
+            emails,
+            phones,
+            addresses,
+            display_name,
+            sort_key: sort_key
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(SORT_KEY_LENGTH)
+                .collect(),
+            search_text,
+        })
+    }
+}
+
+/// The text without the spaces around it, or nothing when that leaves nothing.
+fn filled(text: Option<String>) -> Option<String> {
+    text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty())
+}
+
+fn read_emails(written: Vec<WrittenEmail>, errors: &mut InvalidInput) -> Vec<(EmailAddress, EmailKind)> {
+    let mut emails: Vec<(EmailAddress, EmailKind)> = Vec::new();
+    for (index, email) in written.into_iter().enumerate() {
+        let field = format!("emails.{index}.address");
+        match EmailAddress::parse(&email.address) {
+            Ok(address)
+                if emails
+                    .iter()
+                    .any(|(listed, _)| listed.to_lowercase() == address.to_lowercase()) =>
+            {
+                errors.add(field, EMAIL_ADDRESS_LISTED_TWICE);
+            }
+            Ok(address) => emails.push((address, email.kind)),
+            Err(error) => {
+                errors.add(field, error.message());
+            }
+        }
+    }
+    emails
+}
+
+fn read_phones(
+    written: Vec<WrittenPhone>,
+    default_country: CountryCode,
+    errors: &mut InvalidInput,
+) -> Vec<(PhoneNumber, PhoneKind)> {
+    let mut phones: Vec<(PhoneNumber, PhoneKind)> = Vec::new();
+    for (index, phone) in written.into_iter().enumerate() {
+        let field = format!("phones.{index}.number");
+        match PhoneNumber::parse(&phone.number, default_country) {
+            Ok(number) if phones.iter().any(|(listed, _)| *listed == number) => {
+                errors.add(field, PHONE_NUMBER_LISTED_TWICE);
+            }
+            Ok(number) => phones.push((number, phone.kind)),
+            Err(error) => {
+                errors.add(field, error.message());
+            }
+        }
+    }
+    phones
+}
+
+fn read_addresses(written: Vec<WrittenAddress>, errors: &mut InvalidInput) -> Vec<CheckedAddress> {
+    let mut addresses = Vec::new();
+    for (index, address) in written.into_iter().enumerate() {
+        match CountryCode::parse(&address.country) {
+            Ok(country) => addresses.push(CheckedAddress {
+                kind: address.kind,
+                label: filled(address.label),
+                street: address.street.trim().to_owned(),
+                extended: filled(address.extended),
+                postal_code: filled(address.postal_code),
+                locality: address.locality.trim().to_owned(),
+                region: filled(address.region),
+                country,
+            }),
+            Err(error) => {
+                errors.add(format!("addresses.{index}.country"), error.message());
+            }
+        }
+    }
+    addresses
+}
+
+/// A person's display name and sort key: given and family name, sorted by the family name; without either, the
+/// first email address.
+fn person_names(given: Option<&str>, family: Option<&str>, emails: &[(EmailAddress, EmailKind)]) -> (String, String) {
+    match (given, family) {
+        (None, None) => {
+            let address = emails.first().map_or("", |(address, _)| address.as_str());
+            (address.to_owned(), fold(address))
+        }
+        (given, family) => {
+            let shown = [given, family].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let sorted = [family, given].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            (shown, fold(&sorted))
+        }
+    }
+}
+
+/// The words a search looks in: the names and email addresses folded, also with their umlauts spelled out, and the
+/// phone numbers as their digits.
+fn search_text(
+    names: [&Option<String>; 3],
+    emails: &[(EmailAddress, EmailKind)],
+    phones: &[(PhoneNumber, PhoneKind)],
+) -> String {
+    let names = names.into_iter().flatten().map(String::as_str);
+    let addresses = emails.iter().map(|(address, _)| address.as_str());
+    let folded = names
+        .chain(addresses)
+        .flat_map(|text| [Some(fold(text)), fold_umlauts(text)])
+        .flatten();
+    let digits = phones
+        .iter()
+        .map(|(number, _)| number.e164().trim_start_matches('+').to_owned());
+    folded.chain(digits).collect::<Vec<_>>().join(" ")
+}

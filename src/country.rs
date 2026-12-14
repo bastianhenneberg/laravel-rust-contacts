@@ -23,6 +23,9 @@ use crate::ParseError;
 pub struct CountryCode(&'static str);
 
 impl CountryCode {
+    /// Germany, the default country of a phone number without its country code until an application chooses another.
+    pub(crate) const GERMANY: Self = Self("DE");
+
     /// Reads a code of ISO 3166-1 alpha-2 in any case, around which spaces are ignored.
     ///
     /// # Errors

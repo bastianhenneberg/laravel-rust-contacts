@@ -293,6 +293,11 @@ mod tests {
     }
 
     #[test]
+    fn a_cyrillic_label_under_a_cyrillic_top_level_domain_is_shown_in_unicode_whatever_lies_between() {
+        assert_eq!(parse("a@раураӏ.com.рф").as_str(), "a@раураӏ.com.рф");
+    }
+
+    #[test]
     fn a_label_in_one_script_or_a_mix_uts_39_allows_is_shown_in_unicode() {
         for text in [
             "info@сосо.рф",
