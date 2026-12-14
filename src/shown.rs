@@ -25,7 +25,7 @@ pub(crate) struct Listed {
     pub(crate) kind: ContactKind,
     pub(crate) display_name: PersonalText,
     /// The first email address, the one to write to.
-    pub(crate) email: Option<String>,
+    pub(crate) email: Option<PersonalText>,
     /// The first phone number, the one to call.
     pub(crate) phone: Option<ShownPhone>,
     /// A person's organizations, by name, in the order they were added.
@@ -41,7 +41,7 @@ impl Listed {
         Self {
             id: contact.id,
             kind: contact.kind,
-            email: contact.emails.first().map(|email| email.address.to_string()),
+            email: contact.emails.first().map(|email| email.address.to_string().into()),
             phone: contact.phones.first().map(ShownPhone::of),
             organizations: contact
                 .organizations
@@ -202,7 +202,7 @@ impl Shown {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsEmail"))]
 pub(crate) struct ShownEmail {
-    pub(crate) address: String,
+    pub(crate) address: PersonalText,
     pub(crate) kind: EmailKind,
 }
 
@@ -210,7 +210,7 @@ pub(crate) struct ShownEmail {
 impl ShownEmail {
     fn of(email: &ContactEmail) -> Self {
         Self {
-            address: email.address.to_string(),
+            address: email.address.to_string().into(),
             kind: email.kind,
         }
     }
@@ -221,9 +221,9 @@ impl ShownEmail {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsPhone"))]
 pub(crate) struct ShownPhone {
     /// In international form, such as `+49 40 123456`.
-    pub(crate) display: String,
+    pub(crate) display: PersonalText,
     /// A `tel:` link.
-    pub(crate) uri: String,
+    pub(crate) uri: PersonalText,
     pub(crate) kind: PhoneKind,
 }
 
@@ -234,8 +234,8 @@ impl ShownPhone {
 
     fn number(number: &PhoneNumber, kind: PhoneKind) -> Self {
         Self {
-            display: number.display().to_owned(),
-            uri: number.uri().to_owned(),
+            display: number.display().into(),
+            uri: number.uri().into(),
             kind,
         }
     }
@@ -247,12 +247,12 @@ impl ShownPhone {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsAddress"))]
 pub(crate) struct ShownAddress {
     pub(crate) kind: AddressKind,
-    pub(crate) label: Option<String>,
-    pub(crate) street: String,
-    pub(crate) extended: Option<String>,
-    pub(crate) postal_code: Option<String>,
-    pub(crate) locality: String,
-    pub(crate) region: Option<String>,
+    pub(crate) label: Option<PersonalText>,
+    pub(crate) street: PersonalText,
+    pub(crate) extended: Option<PersonalText>,
+    pub(crate) postal_code: Option<PersonalText>,
+    pub(crate) locality: PersonalText,
+    pub(crate) region: Option<PersonalText>,
     /// A code of ISO 3166-1, such as `DE`, which a page names in its reader's language.
     pub(crate) country: String,
 }
@@ -260,20 +260,6 @@ pub(crate) struct ShownAddress {
 #[cfg(feature = "ui")]
 impl ShownAddress {
     fn of(address: &ContactAddress) -> Self {
-        let text = |text: &Option<PersonalText>| text.as_ref().map(ToString::to_string);
-        Self {
-            kind: address.kind,
-            label: text(&address.label),
-            street: address.street.to_string(),
-            extended: text(&address.extended),
-            postal_code: text(&address.postal_code),
-            locality: address.locality.to_string(),
-            region: text(&address.region),
-            country: address.country.as_str().to_owned(),
-        }
-    }
-
-    fn checked(address: &CheckedAddress) -> Self {
         Self {
             kind: address.kind,
             label: address.label.clone(),
@@ -282,6 +268,19 @@ impl ShownAddress {
             postal_code: address.postal_code.clone(),
             locality: address.locality.clone(),
             region: address.region.clone(),
+            country: address.country.as_str().to_owned(),
+        }
+    }
+
+    fn checked(address: &CheckedAddress) -> Self {
+        Self {
+            kind: address.kind,
+            label: address.label.clone().map(PersonalText::from),
+            street: address.street.clone().into(),
+            extended: address.extended.clone().map(PersonalText::from),
+            postal_code: address.postal_code.clone().map(PersonalText::from),
+            locality: address.locality.clone().into(),
+            region: address.region.clone().map(PersonalText::from),
             country: address.country.as_str().to_owned(),
         }
     }
@@ -324,7 +323,7 @@ impl Preview {
                 .emails
                 .iter()
                 .map(|(address, kind)| ShownEmail {
-                    address: address.to_string(),
+                    address: address.to_string().into(),
                     kind: *kind,
                 })
                 .collect(),
@@ -334,6 +333,41 @@ impl Preview {
                 .map(|(number, kind)| ShownPhone::number(number, *kind))
                 .collect(),
             addresses: merged.addresses.iter().map(ShownAddress::checked).collect(),
+        }
+    }
+}
+
+#[cfg(all(test, feature = "ui"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_keeps_addresses_and_numbers_to_their_first_character() {
+        let shown = format!(
+            "{:?} {:?} {:?}",
+            ShownEmail {
+                address: "ada@example.com".into(),
+                kind: EmailKind::Work,
+            },
+            ShownPhone {
+                display: "+49 40 123456".into(),
+                uri: "tel:+49-40-123456".into(),
+                kind: PhoneKind::Work,
+            },
+            ShownAddress {
+                kind: AddressKind::Main,
+                label: Some("Office".into()),
+                street: "Jungfernstieg 1".into(),
+                extended: None,
+                postal_code: Some("20095".into()),
+                locality: "Hamburg".into(),
+                region: None,
+                country: "DE".to_owned(),
+            },
+        );
+
+        for written in ["ada@", "123456", "Office", "Jungfernstieg", "20095", "Hamburg"] {
+            assert!(!shown.contains(written), "{shown}");
         }
     }
 }

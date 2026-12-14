@@ -4,7 +4,7 @@
 /**
  * A postal address of a contact.
  */
-export type ContactsAddress = { kind: ContactsAddressKind, label: string | null, street: string, extended: string | null, postal_code: string | null, locality: string, region: string | null, 
+export type ContactsAddress = { kind: ContactsAddressKind, label: ContactsText | null, street: ContactsText, extended: ContactsText | null, postal_code: ContactsText | null, locality: ContactsText, region: ContactsText | null, 
 /**
  * A code of ISO 3166-1, such as `DE`, which a page names in its reader's language.
  */
@@ -36,7 +36,7 @@ export type ContactsCandidate = { choose: string, id: number, kind: ContactsKind
 /**
  * The first email address, the one to write to.
  */
-email: string | null, 
+email: ContactsText | null, 
 /**
  * The first phone number, the one to call.
  */
@@ -70,7 +70,7 @@ export type ContactsDuplicate = { id: number, display_name: ContactsText,
 /**
  * The email address or phone number both have, as it is shown.
  */
-shares: string, href: string, 
+shares: ContactsText, href: string, 
 /**
  * Merging it into this contact, for someone who may merge.
  */
@@ -79,7 +79,7 @@ merge: string | null, };
 /**
  * An email address of a contact.
  */
-export type ContactsEmail = { address: string, kind: ContactsEmailKind, };
+export type ContactsEmail = { address: ContactsText, kind: ContactsEmailKind, };
 
 /**
  * What an email address is for, as vCard's `TYPE` names it.
@@ -153,11 +153,11 @@ export type ContactsPhone = {
 /**
  * In international form, such as `+49 40 123456`.
  */
-display: string, 
+display: ContactsText, 
 /**
  * A `tel:` link.
  */
-uri: string, kind: ContactsPhoneKind, };
+uri: ContactsText, kind: ContactsPhoneKind, };
 
 /**
  * What a phone number is for.
@@ -167,7 +167,7 @@ export type ContactsPhoneKind = "work" | "mobile" | "home" | "fax" | "other";
 /**
  * What the list was asked for, as the server understood it.
  */
-export type ContactsQuery = { search: string, kind: ContactsKind | null, };
+export type ContactsQuery = { search: ContactsText, kind: ContactsKind | null, };
 
 /**
  * A contact in the list, with the page it leads to.
@@ -176,7 +176,7 @@ export type ContactsRow = { href: string, id: number, kind: ContactsKind, displa
 /**
  * The first email address, the one to write to.
  */
-email: string | null, 
+email: ContactsText | null, 
 /**
  * The first phone number, the one to call.
  */

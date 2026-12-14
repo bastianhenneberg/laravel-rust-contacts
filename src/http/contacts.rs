@@ -297,7 +297,7 @@ pub(crate) mod pages {
     #[derive(Debug, Serialize, ts_rs::TS)]
     #[ts(rename = "ContactsQuery")]
     struct Asked {
-        search: String,
+        search: crate::PersonalText,
         kind: Option<ContactKind>,
     }
 
@@ -332,7 +332,7 @@ pub(crate) mod pages {
             contacts,
             pages,
             query: Asked {
-                search: asked.search.clone(),
+                search: asked.search.as_str().into(),
                 kind: asked.kind()?,
             },
             create: if user.may(ContactAbility::Create).await? {
@@ -352,7 +352,7 @@ pub(crate) mod pages {
         id: ContactId,
         display_name: crate::PersonalText,
         /// The email address or phone number both have, as it is shown.
-        shares: String,
+        shares: crate::PersonalText,
         href: String,
         /// Merging it into this contact, for someone who may merge.
         merge: Option<String>,
@@ -403,8 +403,8 @@ pub(crate) mod pages {
             .into_iter()
             .map(|duplicate| {
                 let shares = match &duplicate.shares {
-                    Shared::EmailAddress(address) => address.to_string(),
-                    Shared::PhoneNumber(number) => number.display().to_owned(),
+                    Shared::EmailAddress(address) => address.to_string().into(),
+                    Shared::PhoneNumber(number) => number.display().into(),
                 };
                 Ok(Duplicate {
                     href: route!(show::<U>, duplicate.id)?,
