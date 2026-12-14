@@ -55,7 +55,7 @@ fn assert_locked_before_anything_else(statements: &[(Driver, String)]) {
         .unwrap_or_else(|| panic!("no transaction: {statements:#?}"));
     let (driver, first) = &statements[begin + 1];
     assert!(
-        first.starts_with("select") && first.contains("from \"contacts\"") || first.contains("from `contacts`"),
+        first.starts_with("select") && (first.contains("from \"contacts\"") || first.contains("from `contacts`")),
         "{first}"
     );
     if *driver != Driver::Sqlite {
