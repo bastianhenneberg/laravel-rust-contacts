@@ -10,8 +10,8 @@ use laravel::feature;
 use laravel::testing::TestRequest;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    ContactAbility, KIND_UNKNOWN, WrittenAffiliation, WrittenContact, address_book, affiliate, assert_ui_current, find,
-    menu,
+    ContactAbility, KIND_UNKNOWN, PEOPLE_LOADED, WrittenAffiliation, WrittenContact, address_book, affiliate,
+    assert_ui_current, find, menu,
 };
 use serde_json::Value;
 
@@ -183,6 +183,42 @@ async fn a_contact_shows_with_the_names_of_its_organizations_and_what_the_reader
         .equals("edit", url(&format!("/crm/contacts/{}/edit", lovelace.id)))
         .equals("destroy", url(&format!("/crm/contacts/{}", lovelace.id)))
         .equals("merge", url(&format!("/crm/contacts/{}/merges/create", lovelace.id)));
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn an_organization_shows_its_first_people_by_name_and_how_many_it_has(app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let lovelace = added(ada()).await?;
+    affiliate(
+        lovelace.id,
+        engines.id,
+        WrittenAffiliation {
+            function: Some("Engineer".to_owned()),
+            ..WrittenAffiliation::default()
+        },
+    )
+    .await?;
+    for index in 1..=PEOPLE_LOADED {
+        let someone = added(person(&format!("Ada{index}"), "Babbage")).await?;
+        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+    }
+    let reader = User::may_do(&[ContactAbility::View]).await?;
+
+    app.get(format!("/crm/contacts/{}", engines.id))
+        .acting_as(&reader)
+        .await
+        .assert_inertia()
+        .component("vendor/contacts/Show")
+        .has_count("contact.affiliations", usize::try_from(PEOPLE_LOADED)?)
+        .equals("contact.affiliations.0.id", lovelace.id)
+        .equals("contact.affiliations.0.display_name", "Ada Lovelace")
+        .equals("contact.affiliations.0.function", "Engineer")
+        .equals(
+            "contact.affiliations.0.href",
+            url(&format!("/crm/contacts/{}", lovelace.id)),
+        )
+        .equals("contact.affiliation_count", PEOPLE_LOADED + 1);
     Ok(())
 }
 
