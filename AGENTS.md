@@ -60,6 +60,9 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   it; `cargo deny check` stays green, and an ignored advisory says why and when it goes.
 - Every change of a contact keeps one order: transaction, lock the contact's row, read, check, write. A test with
   `db::listen` holds it.
+- The database checks each kind column against the variants of its enum (`contacts_kind_check` and the entries'
+  `*_kind_check`). A new variant of `ContactKind`, `EmailKind`, `PhoneKind` or `AddressKind`, which are
+  `#[non_exhaustive]` for it, comes with a new migration that replaces the check; the old migrations stay as they are.
 - No dead code, leftovers or comments that narrate the code; comments only for a non-obvious *why*.
 - Every text exists in English and German.
 - The country codes in `src/country.rs` follow Debian's iso-codes (`iso_3166-1.json`), which follows the ISO 3166
