@@ -45,6 +45,11 @@ use crate::{
 ///     }
 /// }
 /// ```
+///
+/// The tools ask [`ContactsUser::may`], [`links`](ContactsUser::links) and
+/// [`export_sections`](ContactsUser::export_sections) of this user, not of the token. An application whose tokens let
+/// someone do less than in the browser, such as one where a super admin holds their super powers only through a token
+/// that opens an area for them, answers there as the token of the current request lets them act.
 pub trait ContactsHolder: McpHolder {
     /// The application's user, whom the address book asks what they may do.
     type User: ContactsUser;

@@ -227,7 +227,7 @@ const de: Record<MessageKey, string> = {
     'contacts.form.store': 'Kontakt anlegen',
     'contacts.merge.title': ':name zusammenführen',
     'contacts.merge.description':
-        'Suchen Sie den Kontakt, der derselbe ist. Er geht in diesem auf: Was dieser hat, bleibt, was nur der andere hat, kommt dazu.',
+        'Such den Kontakt, der derselbe ist. Er geht in diesem auf: Was dieser hat, bleibt, was nur der andere hat, kommt dazu.',
     'contacts.merge.search': 'Anderen Kontakt suchen',
     'contacts.merge.found': 'Gefundene Kontakte',
     'contacts.merge.nothing': 'Kein anderer Kontakt dieser Art gefunden.',

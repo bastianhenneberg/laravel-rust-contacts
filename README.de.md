@@ -235,6 +235,10 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 ```
 
+Die Werkzeuge fragen die Person, nicht den Token. Lassen Ihre Tokens jemanden weniger tun als im Browser, etwa einen
+Super-Admin, der seine Sonderrechte nur über einen Token hat, der ihm dafür einen Bereich öffnet, antworten Sie in
+`may`, `links` und `export_sections` so, wie der Token der laufenden Anfrage ihn handeln lässt.
+
 | Werkzeug | Recht | Argumente | Antwort |
 |---|---|---|---|
 | `contacts_list` | `View` | `search`, `kind`, `page` | `data`, jeder Kontakt, wie die Liste ihn zeigt, mit seinen `links`, und `current_page`, `last_page`, `total` |

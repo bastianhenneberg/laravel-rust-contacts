@@ -5,12 +5,19 @@ All notable changes to this crate are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+
+- The merge page's description addresses its reader in German as "du", as the applications that show it do, instead of
+  "Sie", which no other text of the address book used.
+
 ### Added
 
 - `Search::condition`: a search as a condition on the table `contacts`, which finds exactly what the search finds, folded
   and escaped alike, for an application's own records by their contact, such as
   `Customer::contact.exists_where(search("müller").condition().await?)`.
 - `contact_url::<U>(id)`: the address of a contact's page, for a link from an application's own record.
+- `ContactsHolder` and the README say that the tools ask the person behind a token, so that an application whose
+  tokens narrow what someone may do answers as the token lets them act.
 - `export`: everything the address book holds about a contact as one file, for a request for access (GDPR Art. 15) or
   for taking the data elsewhere (Art. 20), as vCard 4.0 (RFC 6350) or JSContact (RFC 9553), mapped as RFC 9555
   converts one into the other: names, channels with kind and order, postal addresses, note, organizations with the
