@@ -597,6 +597,28 @@ async fn people_are_placed_listed_and_removed(app: Application) -> laravel::Resu
 }
 
 #[laravel::test(app = common::create_app)]
+async fn an_organizations_people_come_a_page_at_a_time(app: Application) -> laravel::Result<()> {
+    let user = User::may_do(&[ContactAbility::View]).await?;
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    for index in 0..=PER_PAGE {
+        let someone = added(person("Sam", &format!("Smith {index}"))).await?;
+        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+    }
+
+    let page = app
+        .get(format!("/crm/contacts/{}/people?page=2", engines.id))
+        .header("accept", "application/json")
+        .acting_as(&user)
+        .await
+        .json();
+
+    assert_eq!(page["per_page"], json!(PER_PAGE));
+    assert_eq!(page["total"], json!(PER_PAGE + 1));
+    assert_eq!(page["data"].as_array().map(Vec::len), Some(1));
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
 async fn a_place_that_doesnt_pass_is_not_made(app: Application) -> laravel::Result<()> {
     let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let engines = added(organization("Analytical Engines Ltd")).await?;
