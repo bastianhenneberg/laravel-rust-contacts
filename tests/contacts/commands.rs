@@ -90,6 +90,11 @@ async fn a_contact_is_merged_once_confirmed(app: Application) -> laravel::Result
         .assert_error_output_contains("Stays: contact")
         .assert_error_output_contains("Ada Lovelace");
     assert_eq!(count("contacts").await?, 2);
+    // Without anyone to ask, nothing is merged either.
+    app.command(&format!("contacts:merge {} {} --no-interaction", king.id, lovelace.id))
+        .await
+        .assert_failed();
+    assert_eq!(count("contacts").await?, 2);
 
     app.command(&format!("contacts:merge {} {} --force", king.id, lovelace.id))
         .await
