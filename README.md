@@ -26,6 +26,18 @@ other label, such as `pаypal` with a Cyrillic `а`, stays in its ASCII form, as
 framework's `email` rule accepts, with spaces around it ignored. A text that doesn't parse answers with a `ParseError`,
 whose message is one of `MESSAGES`, under the name an application translates it by.
 
+## Limitations
+
+- `EmailAddress` refuses one kind of address the framework's `email` rule accepts: one with a character that can't be
+  seen or that turns the text around, such as a zero-width space or a right-to-left override, as it would show as
+  another address.
+- `PhoneNumber` reads digits in ASCII only: full-width digits (`０４０`) and Arabic-Indic digits (`٠٤٠`), which
+  libphonenumber itself reads, are refused by phonenumber 0.3.10.
+- An extension written as RFC 3966 does, `;ext=12`, is read only after a grouped number, as
+  `tel:+1-650-253-0000;ext=12`; written as `ext. 12` or `x 12` it is read after any number.
+- The first phone number read loads libphonenumber's metadata, which takes about 100 ms; every one after it takes
+  microseconds.
+
 ## Developing
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,

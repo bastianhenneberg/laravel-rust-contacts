@@ -27,6 +27,18 @@ an, was die Framework-Regel `email` annimmt; Leerzeichen davor und danach zähle
 einlesen lässt, antwortet mit einem `ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen, über den eine
 Anwendung sie übersetzt.
 
+## Grenzen
+
+- `EmailAddress` lehnt eine Art Adresse ab, die die `email`-Regel des Frameworks annimmt: eine mit einem Zeichen, das
+  man nicht sieht oder das den Text umdreht, etwa ein Leerzeichen ohne Breite oder ein Rechts-nach-links-Override, weil
+  sie als andere Adresse erschiene.
+- `PhoneNumber` liest nur ASCII-Ziffern: Ziffern voller Breite (`０４０`) und arabisch-indische Ziffern (`٠٤٠`), die
+  libphonenumber selbst liest, lehnt phonenumber 0.3.10 ab.
+- Eine Durchwahl in der Schreibweise von RFC 3966, `;ext=12`, wird nur nach einer gegliederten Nummer gelesen, wie in
+  `tel:+1-650-253-0000;ext=12`; als `ext. 12` oder `x 12` nach jeder Nummer.
+- Die erste gelesene Telefonnummer lädt die Metadaten von libphonenumber, was etwa 100 ms dauert; jede weitere dauert
+  Mikrosekunden.
+
 ## Entwickeln
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,

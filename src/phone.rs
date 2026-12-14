@@ -450,6 +450,23 @@ mod tests {
     }
 
     #[test]
+    fn the_limits_the_readme_names_hold() {
+        for text in [
+            "\u{ff10}\u{ff14}\u{ff10} 123456",
+            "\u{660}\u{664}\u{660} 123456",
+            "+4940123456;ext=12",
+        ] {
+            assert_eq!(
+                PhoneNumber::parse(text, country("DE")),
+                Err(ParseError::PhoneNumber),
+                "{text:?}"
+            );
+        }
+        assert_eq!(parse("tel:+49-40-123456;ext=12", "DE").extension(), Some("12"));
+        assert_eq!(parse("+4940123456 ext. 12", "DE").extension(), Some("12"));
+    }
+
+    #[test]
     fn serde_writes_the_tel_uri_and_reads_it_back() {
         for (text, default, json) in [
             ("040 123456", "DE", "\"tel:+49-40-123456\""),
