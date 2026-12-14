@@ -1,7 +1,8 @@
 //! Two calls of the MCP tools at the same time, through laravel-rust-mcp-access's endpoint, which runs each change in
 //! a transaction of its own: of two changes made on one version, one is done and the other told the contact changed or
 //! is gone; nothing fails. Only a database of its own shows it, so the test is ignored in the suite and run by
-//! `scripts/concurrency.sh` on PostgreSQL, MySQL, MariaDB and SQLite.
+//! `scripts/concurrency.sh` on PostgreSQL, MySQL, MariaDB and SQLite. It empties the database `DATABASE_URL` names
+//! instead of working on a copy, and so refuses to run without `CONTACTS_CONCURRENCY`, which only the script sets.
 
 use serde_json::Value;
 
@@ -81,6 +82,10 @@ async fn someone(name: &str, round: usize) -> laravel::Result<i64> {
 #[laravel::test(app = mcp_on_the_database)]
 #[ignore = "needs a database of its own: scripts/concurrency.sh"]
 async fn two_changes_at_the_same_time_wait_for_each_other(app: Application) -> laravel::Result<()> {
+    assert!(
+        std::env::var_os("CONTACTS_CONCURRENCY").is_some(),
+        "runs only from scripts/concurrency.sh: it empties the database of DATABASE_URL"
+    );
     app.command("migrate:fresh --force").await.assert_successful();
     let mut same = Tally::default();
     let mut two = Tally::default();

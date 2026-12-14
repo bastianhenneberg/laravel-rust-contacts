@@ -18,7 +18,7 @@ use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn,
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::http::contacts::{Added, kind_asked, kind_told, linked};
+use crate::http::contacts::{Added, kind_asked, linked, with_kind_message};
 use crate::http::merges::Merging;
 use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
 use crate::messages::{
@@ -250,7 +250,7 @@ impl Action {
                 answer(&linked(contact, &mut links))
             }
             Self::Create => {
-                let written: WrittenContact = arguments(input).await.map_err(kind_told)?;
+                let written: WrittenContact = arguments(input).await.map_err(with_kind_message)?;
                 answer(&Added::from(crate::create(written).await?))
             }
             Self::Update => {
@@ -258,7 +258,7 @@ impl Action {
                     let id = key(input.clone()).await?;
                     let (version, written) = version_and_contact(
                         arguments(input.clone()).await,
-                        arguments(input.clone()).await.map_err(kind_told),
+                        arguments(input.clone()).await.map_err(with_kind_message),
                     )
                     .await?;
                     Ok((id, version, written))

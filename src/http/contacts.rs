@@ -230,14 +230,14 @@ pub(crate) async fn edit<U: ContactsUser>(Params(id): Params<ContactId>) -> lara
     Ok(pages::edit_page::<U>(contact).await?.into_response())
 }
 
-/// The contact the body writes; see [`kind_told`].
+/// The contact the body writes; see [`with_kind_message`].
 fn written_contact(request: &Request) -> laravel::Result<WrittenContact> {
-    request.parse().map_err(kind_told)
+    request.parse().map_err(with_kind_message)
 }
 
 /// The messages of a written contact that doesn't pass, where a kind that is none hears what the list's `kind` says,
 /// not the framework's words for a value that is no variant.
-pub(crate) fn kind_told(error: laravel::Error) -> laravel::Error {
+pub(crate) fn with_kind_message(error: laravel::Error) -> laravel::Error {
     let Some(input) = error.downcast_ref::<InvalidInput>() else {
         return error;
     };

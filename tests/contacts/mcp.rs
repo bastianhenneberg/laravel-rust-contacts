@@ -654,3 +654,24 @@ async fn a_holder_who_is_no_person_reads_what_the_tools_do_in_english(app: Appli
 
     Ok(())
 }
+
+#[laravel::test(app = create_mcp)]
+async fn the_list_takes_as_many_queries_for_a_full_page_as_for_one_contact(app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let lovelace = added(ada()).await?;
+    affiliate(lovelace.id, engines.id, WrittenAffiliation::at(0)).await?;
+    let viewer = token(&User::may_do(&[ContactAbility::View]).await?).await?;
+    let queries = async || {
+        let statements = crate::common::recording();
+        done(&app, &viewer, "contacts_list", json!({})).await;
+        statements.lock().unwrap().len()
+    };
+    queries().await;
+    let one = queries().await;
+    for index in 1..=u32::try_from(PER_PAGE).unwrap() {
+        let someone = added(ada()).await?;
+        affiliate(someone.id, engines.id, WrittenAffiliation::at(index)).await?;
+    }
+    assert_eq!(queries().await, one, "{one}");
+    Ok(())
+}

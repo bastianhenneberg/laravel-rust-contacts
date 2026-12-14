@@ -152,12 +152,11 @@ const CAREFUL: &str = "Careful";
 impl ContactsUser for User {
     async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
         let abilities = if self.name == CAREFUL {
-            let stored: Vec<(i64, String)> = db::table("users")
-                .select(["id", "abilities"])
+            db::table("users")
                 .filter(col("id").eq(self.id))
-                .get()
-                .await?;
-            stored.into_iter().map(|(_, abilities)| abilities).collect()
+                .value::<String>("abilities")
+                .await?
+                .unwrap_or_default()
         } else {
             self.abilities.clone()
         };

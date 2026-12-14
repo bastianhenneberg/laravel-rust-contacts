@@ -307,8 +307,8 @@ off. Off, every route answers `404` and the tools are gone; the contacts stay, a
 pins. The pages: `npm ci`, then `npm test`, `npm run types:check` and `npm run check`; after a change of a page's
 props, `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` writes `resources/js/wayfinder` anew.
 After a change to how a change locks its contacts, `scripts/concurrency.sh` makes two MCP changes at the same time on
-PostgreSQL, MySQL, MariaDB and SQLite of its own, which the suite can't: it fails when one of them fails instead of
-waiting for the other, as one does on SQLite without the lock a tool takes first.
+PostgreSQL, MySQL, MariaDB and SQLite of its own (Docker on Linux), which the suite can't: it fails when one of them
+fails instead of waiting for the other, as one does on SQLite without the lock a tool takes first.
 
 ## License
 
