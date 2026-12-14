@@ -118,7 +118,9 @@ export function StaleNotice({ message, reload }: { message?: string; reload: str
 }
 
 // Asks before a change that can't be undone, as a form of its own so Enter confirms. The dialog renders in a portal,
-// yet React bubbles its submit along the component tree to any form the dialog sits in, so it stops there.
+// yet React bubbles its submit along the component tree to any form the dialog sits in, so it stops there. Once
+// confirmed it doesn't hand the focus back to the button that opened it: that would scroll away from what the answer
+// shows, a notice of a conflict at the top of the page.
 export function ConfirmDialog({
     open,
     title,
@@ -137,16 +139,25 @@ export function ConfirmDialog({
     onConfirm: () => void;
 }) {
     const { t } = useTranslation();
+    const confirmed = useRef(false);
 
     function submit(event: FormEvent) {
         event.preventDefault();
         event.stopPropagation();
+        confirmed.current = true;
         onConfirm();
+    }
+
+    function closed(event: Event) {
+        if (confirmed.current) {
+            event.preventDefault();
+        }
+        confirmed.current = false;
     }
 
     return (
         <Dialog open={open} onOpenChange={(isOpen) => !isOpen && !processing && onCancel()}>
-            <DialogContent>
+            <DialogContent onCloseAutoFocus={closed}>
                 <form onSubmit={submit} className="flex flex-col gap-6">
                     <DialogHeader>
                         <DialogTitle>{title}</DialogTitle>

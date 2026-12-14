@@ -117,4 +117,21 @@ describe.each(['de', 'en'])('Merge (%s)', (locale) => {
         expect(document.activeElement).toBe(screen.getByRole('alert'));
         expect(scrolled).toHaveBeenCalledWith({ block: 'center' });
     });
+
+    it('leaves the focus where the answer puts it once the merge is confirmed, and hands it back on cancel', async () => {
+        show(true);
+        const opener = screen.getByRole('button', { name: t('contacts.merge.confirm') });
+        merge.mockImplementationOnce((_url, _data, options) => options?.onFinish?.({} as never));
+
+        await userEvent.click(opener);
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.cancel') }));
+        expect(document.activeElement).toBe(opener);
+        await userEvent.click(opener);
+        await userEvent.click(
+            within(screen.getByRole('dialog')).getByRole('button', { name: t('contacts.merge.confirm') }),
+        );
+
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(document.activeElement).not.toBe(opener);
+    });
 });
