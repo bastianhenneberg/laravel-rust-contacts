@@ -234,6 +234,11 @@ async fn the_key_of_a_merged_contact_leads_to_the_one_that_stays(_app: Applicati
     assert_eq!(found[&first.id], third_now);
     assert_eq!(found[&third.id], third_now);
     assert_eq!(found[&grace.id].id, grace.id);
+    let found = find_many(&[first.id]).await?;
+    assert_eq!(
+        found.keys().copied().collect::<std::collections::BTreeSet<_>>(),
+        [first.id, third.id].into()
+    );
 
     let trail: Vec<(ContactId, ContactId)> = db::table("contact_merges")
         .select(["from_id", "into_id"])
