@@ -29,7 +29,7 @@ use crate::ParseError;
 /// assert_eq!(address.to_lowercase(), "taylor@bücher.de");
 /// # Ok::<(), laravel_rust_contacts::ParseError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EmailAddress {
     address: String,
     ascii: String,
@@ -146,6 +146,16 @@ impl FromStr for EmailAddress {
 
     fn from_str(text: &str) -> Result<Self, ParseError> {
         Self::parse(text)
+    }
+}
+
+/// Shows only the local part's first character and the domain, `EmailAddress("t…@laravel.com")`: an address is
+/// personal data, and debug output ends up in logs.
+impl fmt::Debug for EmailAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (local, domain) = self.address.rsplit_once('@').unwrap_or_default();
+        let first = local.chars().next().unwrap_or_default();
+        write!(f, "EmailAddress(\"{first}…@{domain}\")")
     }
 }
 
@@ -299,6 +309,18 @@ mod tests {
         ] {
             assert_eq!(EmailAddress::parse(text), Err(ParseError::EmailAddress), "{text:?}");
         }
+    }
+
+    #[test]
+    fn debug_output_keeps_the_local_part_out() {
+        assert_eq!(
+            format!("{:?}", parse("Taylor@Bücher.DE")),
+            "EmailAddress(\"T…@bücher.de\")"
+        );
+        assert_eq!(
+            format!("{:?}", parse("\"a@b\"@laravel.com")),
+            "EmailAddress(\"\"…@laravel.com\")"
+        );
     }
 
     #[test]

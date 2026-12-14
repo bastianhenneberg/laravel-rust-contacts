@@ -26,7 +26,7 @@ const LONGEST_INPUT: usize = 250;
 /// assert_eq!(number, PhoneNumber::parse("+49 (0) 40 1234-5678", germany)?);
 /// # Ok::<(), laravel_rust_contacts::ParseError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PhoneNumber {
     e164: String,
     extension: Option<String>,
@@ -162,6 +162,16 @@ fn with_country_code(text: &str, default_country: CountryCode) -> Option<String>
 fn is_valid_and_reads_back(e164: &str) -> bool {
     phonenumber::parse(None, e164)
         .is_ok_and(|number| phonenumber::is_valid(&number) && number.format().mode(Mode::E164).to_string() == e164)
+}
+
+/// Shows only the first digits and the last two, `PhoneNumber("+49…78")`: a number is personal data, and debug
+/// output ends up in logs.
+impl fmt::Debug for PhoneNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let start = self.e164.get(..3).unwrap_or_default();
+        let end = self.e164.get(self.e164.len().saturating_sub(2)..).unwrap_or_default();
+        write!(f, "PhoneNumber(\"{start}…{end}\")")
+    }
 }
 
 impl fmt::Display for PhoneNumber {
@@ -447,6 +457,14 @@ mod tests {
                 "{text:?} from {default}"
             );
         }
+    }
+
+    #[test]
+    fn debug_output_keeps_most_of_the_number_out() {
+        assert_eq!(
+            format!("{:?}", parse("040 1234 5678 ext. 9", "DE")),
+            "PhoneNumber(\"+49…78\")"
+        );
     }
 
     #[test]
