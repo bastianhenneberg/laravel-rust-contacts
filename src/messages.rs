@@ -17,6 +17,12 @@ laravel_rust_support::messages! {
         Enter it with + and its country code, such as +49.";
     /// The error for text that isn't a country code of ISO 3166-1.
     COUNTRY_CODE_UNKNOWN = "Enter a two-letter country code of ISO 3166-1, such as DE.";
+    /// The error for a text with a control character, such as NUL or an escape: a line break or a tab only in a note
+    /// and an address's extra line.
+    TEXT_CONTROL_CHARACTER = "Remove the control character from this text.";
+    /// The error for a name with a character that turns the text around, such as a right-to-left override: it would
+    /// show as another name.
+    NAME_TURNED_AROUND = "Remove the character that turns this name around.";
     /// The error under `format` for an export in a format that is neither vCard nor JSContact.
     EXPORT_FORMAT_UNKNOWN = "Choose vCard (`vcard`) or JSContact (`jscontact`).";
     /// The error under `id` for an export of an organization with more people than

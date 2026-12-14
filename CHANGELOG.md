@@ -15,7 +15,10 @@ All notable changes to this crate are documented here. The format follows
   format before the file leaves. The ability `ContactAbility::Export`, the route `GET /contacts/{contact}/export`
   (`Cache-Control: no-store`, a file name without personal data), the MCP tool `contacts_export`, the command
   `contacts:export` and, with `ui`, the button "Export" on a contact's page.
-
+- A text a contact is written with holds no control character, a note and an address's extra line no other than line
+  breaks and tabs, and a name no bidi embedding, override or isolate: `422` with `contacts_text_control_character` or
+  `contacts_name_turned_around` under the field, also through MCP. PostgreSQL refused a NUL with a `500` before, and the
+  other databases kept it.
 - The values of a contact as types, each made only by parsing: `ContactKind` (a person or an organization, stored as
   vCard's `KIND`), `EmailAddress` (as the framework's `email` rule accepts it, with its domain in one form),
   `PhoneNumber` (E.164 and international form, from libphonenumber's metadata; in JSON its `tel:` URI in E.164 form,

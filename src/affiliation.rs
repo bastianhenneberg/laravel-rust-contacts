@@ -6,6 +6,8 @@ use laravel::db::{self, col, values};
 use laravel::model::model;
 use laravel::validation::{InvalidInput, Validate};
 
+use crate::text::Text;
+
 use crate::events::AffiliationChanged;
 use crate::messages::{AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED};
 use crate::writing::{ATTEMPTS, locked_together};
@@ -43,7 +45,7 @@ pub struct Affiliation {
 #[derive(Clone, Default)]
 pub struct WrittenAffiliation {
     /// What the person does there, such as "Purchasing".
-    #[validate(max_length(120))]
+    #[validate(max_length(120), Text::Line)]
     pub function: Option<String>,
     /// Where the person stands among the organization's other people, from 0, the one to turn to first. Past the end,
     /// or without one for a person not yet there, the person comes last; without one for a person already there, the

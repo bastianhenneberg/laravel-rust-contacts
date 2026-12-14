@@ -154,6 +154,10 @@ async fn the_operator_exports_a_contact_to_standard_output(app: Application) -> 
         .assert_output_contains("BEGIN:VCARD")
         .assert_output_contains(&format!("UID:urn:uuid:{}", lovelace.uid))
         .assert_output_contains("END:VCARD");
+    let output = app.command(&format!("contacts:export {}", lovelace.id)).await;
+    let card = output.output();
+    assert!(card.ends_with("END:VCARD\r\n"), "{card:?}");
+    assert!(!card.replace("\r\n", "").contains(['\r', '\n']), "{card:?}");
     app.command(&format!("contacts:export {} --format jscontact", lovelace.id))
         .await
         .assert_successful()
@@ -161,7 +165,7 @@ async fn the_operator_exports_a_contact_to_standard_output(app: Application) -> 
     events.assert_dispatched_where::<ContactExported>(|event| {
         event.contact.id == lovelace.id && event.by == ExportedBy::Console
     });
-    events.assert_dispatched_times::<ContactExported>(2);
+    events.assert_dispatched_times::<ContactExported>(3);
 
     // A missing contact first, then a format that is none: neither leaves anything.
     app.command("contacts:export 999999 --format pdf")
@@ -174,6 +178,6 @@ async fn the_operator_exports_a_contact_to_standard_output(app: Application) -> 
         .assert_failed()
         .assert_error_output_contains(EXPORT_FORMAT_UNKNOWN)
         .assert_output_missing("Lovelace");
-    events.assert_dispatched_times::<ContactExported>(2);
+    events.assert_dispatched_times::<ContactExported>(3);
     Ok(())
 }

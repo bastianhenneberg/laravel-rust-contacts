@@ -6,7 +6,7 @@ use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     AddressKind, Contact, ContactAbility, ContactExported, ContactKind, EXPORT_FORMAT_UNKNOWN, EXPORT_TOO_LARGE,
-    EmailKind, ExportFormat, ExportedBy, PEOPLE_EXPORTED, PhoneKind, WrittenAddress, WrittenAffiliation,
+    EmailKind, ExportFormat, ExportSection, ExportedBy, PEOPLE_EXPORTED, PhoneKind, WrittenAddress, WrittenAffiliation,
     WrittenContact, WrittenEmail, WrittenPhone, affiliate, export, merge,
 };
 use serde_json::Value;
@@ -374,6 +374,7 @@ async fn the_route_hands_out_a_file_without_personal_data_in_its_headers(app: Ap
         .assert_header("content-type", "text/vcard; charset=utf-8")
         .assert_header_contains("content-disposition", "attachment")
         .assert_header_contains("cache-control", "no-store")
+        .assert_header("x-content-type-options", "nosniff")
         .assert_download(&format!("contact-{}.vcf", jurgen.id));
     let text = vcard.text();
     assert!(text.starts_with("BEGIN:VCARD\r\n"));
@@ -390,7 +391,7 @@ async fn the_route_hands_out_a_file_without_personal_data_in_its_headers(app: Ap
         .await;
     jscontact
         .assert_ok()
-        .assert_header("content-type", "application/jscontact+json;type=card")
+        .assert_header("content-type", "application/jscontact+json")
         .assert_header_contains("cache-control", "no-store")
         .assert_download(&format!("contact-{}.json", jurgen.id));
     let card: Value = serde_json::from_str(&jscontact.text())?;
@@ -408,6 +409,8 @@ async fn the_route_hands_out_a_file_without_personal_data_in_its_headers(app: Ap
         }
     }
     events.assert_dispatched_times::<ContactExported>(2);
+    events.assert_dispatched_where::<ContactExported>(|event| event.by == ExportedBy::User);
+    events.assert_not_dispatched_where::<ContactExported>(|event| event.by == ExportedBy::Console);
 
     // A merged key leads nowhere: only showing a contact follows it.
     app.get(format!("/crm/contacts/{}/export", twin.id))
@@ -552,5 +555,80 @@ async fn with_people(organization: &Contact, count: usize) -> laravel::Result<()
             .collect();
         db::table("contact_affiliations").insert(rows).await?;
     }
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn no_text_starts_a_property_or_a_card_of_its_own(_app: Application) -> laravel::Result<()> {
+    // Line breaks are kept only in a note, an address's extra line and the application's sections; a line of its own
+    // holds no control character, but what else vCard reads as structure.
+    let breaks = "\r\nEND:VCARD\r\nBEGIN:VCARD\nFN:Mallory\rEMAIL:mallory@example.com\tNOTE:x";
+    let structure = ",; \\ END:VCARD\u{2028}FN:Mallory\u{2029}NOTE:x";
+    let eve = added(WrittenContact {
+        addresses: vec![WrittenAddress {
+            label: Some(format!("Label{structure}")),
+            extended: Some(format!("Floor{breaks}")),
+            ..common::address(&format!("Street{structure}"), &format!("Town{structure}"), "de")
+        }],
+        note: Some(format!("Note{breaks}")),
+        ..person(&format!("Eve{structure}"), "Example")
+    })
+    .await?;
+    let engines = added(organization(&format!("Engines{structure}"))).await?;
+    let place = WrittenAffiliation {
+        function: Some(format!("Role{structure}")),
+        ..WrittenAffiliation::at(0)
+    };
+    affiliate(eve.id, engines.id, place).await?;
+    let sections = vec![ExportSection::new(
+        format!("Section{breaks}\u{85}\u{0b}\u{0c}"),
+        [format!("Line{breaks}\u{0}")],
+    )];
+
+    for contact in [&eve, &engines] {
+        let card = export(
+            row(contact).await?,
+            ExportFormat::VCard,
+            ExportedBy::User,
+            sections.clone(),
+        )
+        .await?
+        .content;
+        let lines = unfolded(&card);
+        let starting = |prefix: &str| lines.iter().filter(|line| line.starts_with(prefix)).count();
+
+        assert!(!card.replace("\r\n", "").contains(['\r', '\n']), "{card}");
+        assert_eq!((starting("BEGIN:"), starting("END:")), (1, 1), "{card}");
+        assert_eq!(
+            (starting("FN:"), starting("EMAIL"), starting("NOTE:")),
+            (1, 0, 0),
+            "{card}"
+        );
+    }
+    // An organization's people are named in labels of their own, escaped as every other text.
+    let card = export(row(&engines).await?, ExportFormat::VCard, ExportedBy::User, Vec::new()).await?;
+    let escaped = "Eve\\,\\; \\\\ END:VCARD\u{2028}FN:Mallory\u{2029}NOTE:x Example";
+    assert!(
+        unfolded(&card.content).contains(&format!("item1.X-ABLabel:{escaped}")),
+        "{}",
+        card.content
+    );
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_person_names_their_organizations_in_the_order_they_were_added(_app: Application) -> laravel::Result<()> {
+    let ada = added(person("Ada", "Lovelace")).await?;
+    let zeta = added(organization("Zeta Works")).await?;
+    let alpha = added(organization("Alpha Mills")).await?;
+    affiliate(ada.id, zeta.id, WrittenAffiliation::at(0)).await?;
+    affiliate(ada.id, alpha.id, WrittenAffiliation::at(0)).await?;
+
+    let card = export(row(&ada).await?, ExportFormat::VCard, ExportedBy::User, Vec::new()).await?;
+    let organizations: Vec<String> = unfolded(&card.content)
+        .into_iter()
+        .filter(|line| line.contains(".ORG:"))
+        .collect();
+    assert_eq!(organizations, ["item1.ORG:Zeta Works", "item2.ORG:Alpha Mills"]);
     Ok(())
 }

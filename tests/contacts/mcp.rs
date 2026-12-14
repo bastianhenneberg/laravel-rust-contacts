@@ -7,7 +7,8 @@ use laravel::feature;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     CONTACT_CHANGED, ContactAbility, ContactExported, ContactId, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN,
-    MESSAGES, ORGANIZATION_NAME_REQUIRED, PER_PAGE, WrittenAffiliation, address_book, affiliate, find,
+    MESSAGES, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, PER_PAGE, TEXT_CONTROL_CHARACTER, WrittenAffiliation,
+    address_book, affiliate, find,
 };
 use serde_json::Value;
 
@@ -221,6 +222,12 @@ async fn arguments_that_dont_pass_are_named_by_their_field(app: Application) -> 
         let errors = invalid(&app, &admin, tool, arguments).await;
         assert_eq!(errors["kind"], json!([KIND_UNKNOWN]), "{tool}");
     }
+    let controlled = json!({ "kind": "individual", "given_name": "A\u{0}da", "family_name": "\u{202E}ecalevoL" });
+    let errors = invalid(&app, &admin, "contacts_create", controlled).await;
+    assert_eq!(
+        (errors["given_name"].clone(), errors["family_name"].clone()),
+        (json!([TEXT_CONTROL_CHARACTER]), json!([NAME_TURNED_AROUND]))
+    );
     let without_id = invalid(&app, &admin, "contacts_update", json!({ "version": 1 })).await;
     assert!(without_id["id"][0].is_string(), "{without_id}");
     let without_version = invalid(
@@ -715,5 +722,28 @@ async fn a_contact_is_exported_for_someone_who_may(app: Application) -> laravel:
     });
     events.assert_dispatched_times::<ContactExported>(2);
 
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn an_export_over_mcp_carries_what_the_application_holds(app: Application) -> laravel::Result<()> {
+    use ContactAbility::{Export, View};
+    let lovelace = added(ada()).await?;
+    laravel::db::table("customers")
+        .insert(laravel::db::values! { contact_id: lovelace.id })
+        .await?;
+    let exporter = token(&User::may_do(&[View, Export]).await?).await?;
+
+    let card = done(
+        &app,
+        &exporter,
+        "contacts_export",
+        json!({ "id": lovelace.id, "format": "jscontact" }),
+    )
+    .await;
+    let parsed: Value = serde_json::from_str(card["content"].as_str().unwrap_or_default())?;
+    let note = parsed["notes"]["section-1"]["note"].as_str().unwrap_or_default();
+    assert!(note.starts_with("Customer "), "{parsed}");
+    assert!(note.ends_with("\nPayment within 14 days; by transfer"), "{parsed}");
     Ok(())
 }

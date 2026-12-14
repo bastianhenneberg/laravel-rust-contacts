@@ -49,12 +49,27 @@ impl ExportFormat {
         }
     }
 
-    /// The media type of the format, as its RFC registers it.
+    /// The media type of the format, as its RFC registers it: `text/vcard` (RFC 6350, section 10.1), always in
+    /// UTF-8, and `application/jscontact+json` (RFC 9553, section 3.1).
     #[must_use]
     pub const fn media_type(self) -> &'static str {
         match self {
             Self::VCard => "text/vcard; charset=utf-8",
-            Self::JsContact => "application/jscontact+json;type=card",
+            Self::JsContact => "application/jscontact+json",
+        }
+    }
+
+    /// The format asked for by its name, vCard without one or with an empty one, as a form sends it.
+    ///
+    /// # Errors
+    ///
+    /// A validation error (`422`) under `format`, [`EXPORT_FORMAT_UNKNOWN`](crate::EXPORT_FORMAT_UNKNOWN), for a
+    /// name that is neither.
+    pub(crate) fn asked(format: Option<&str>) -> laravel::Result<Self> {
+        match format.filter(|format| !format.is_empty()).map(str::parse) {
+            None => Ok(Self::default()),
+            Some(Ok(format)) => Ok(format),
+            Some(Err(error)) => Err(InvalidInput::new().with("format", ParseError::message(error)).into()),
         }
     }
 
@@ -202,7 +217,9 @@ pub struct ContactExported {
 /// It holds the contact's names, kind, email addresses, phone numbers and postal addresses with their kinds and in
 /// their order, its note, a person's organizations with the person's function there or an organization's people (all
 /// of them), the UIDs of the contacts merged into it, and when it was added and last changed. Read in five queries,
-/// however many people an organization has.
+/// however many people an organization has, one after another and not as one snapshot: a change made in the same
+/// moment may show in some of the lists only, and `contact.version` names the version the contact was read at. Export
+/// again for the contact as it is after the change.
 ///
 /// The vCard follows RFC 6350, with the address kinds `billing` and `delivery` and the property `CREATED` of RFC 9554
 /// and the country code `CC` of RFC 8605; the JSContact follows RFC 9553 and holds what RFC 9555 converts the vCard
@@ -261,6 +278,47 @@ struct Held {
     /// The UIDs of the contacts merged into this one, in the order they were merged.
     merged: Vec<Uuid>,
     sections: Vec<ExportSection>,
+    /// The vCard groups of the entries that belong together, which the JSContact keeps as RFC 9555 converts them.
+    groups: Groups,
+}
+
+/// The vCard groups in the order the card gives them out: one for each labeled address, then one for each place at
+/// an organization, with its name, function and contact.
+struct Groups {
+    /// Each address's group, for an address with a label.
+    addresses: Vec<Option<Group>>,
+    /// Each place's group.
+    affiliations: Vec<Group>,
+}
+
+impl Groups {
+    fn of(contact: &Contact, affiliations: &[Affiliated]) -> Self {
+        let mut given = 0;
+        let mut next = || {
+            given += 1;
+            Group(given)
+        };
+        let addresses = contact
+            .addresses
+            .iter()
+            .map(|address| address.label.as_ref().map(|_| next()))
+            .collect();
+        let affiliations = affiliations.iter().map(|_| next()).collect();
+        Self {
+            addresses,
+            affiliations,
+        }
+    }
+}
+
+/// A vCard group: `item1`, `item2`, …
+#[derive(Clone, Copy)]
+struct Group(usize);
+
+impl fmt::Display for Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "item{}", self.0)
+    }
 }
 
 /// The contact at the other end of a place at an organization.
@@ -288,11 +346,13 @@ impl Held {
             .order_by("from_id")
             .pluck("from_uid")
             .await?;
+        let groups = Groups::of(&contact, &affiliations);
         Ok(Self {
             contact,
             affiliations,
             merged,
             sections,
+            groups,
         })
     }
 

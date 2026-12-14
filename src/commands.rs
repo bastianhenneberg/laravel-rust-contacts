@@ -1,13 +1,12 @@
 //! Console commands, so the address book can be looked after without any page: the switch, deleting a contact,
-//! merging two and exporting one. They act as the operator, through the same functions as the routes: the application's listeners hear
-//! of each change, and may refuse it.
+//! merging two and exporting one. They act as the operator, through the same functions as the routes: the
+//! application's listeners hear of each change, and may refuse it.
 
 use laravel::console::{Console, command};
 use laravel::feature;
 use laravel::validation::InvalidInput;
 
-use crate::http::exports::format_asked;
-use crate::{Contact, ContactId, ExportedBy, address_book, delete, export, merge};
+use crate::{Contact, ContactId, ExportFormat, ExportedBy, address_book, delete, export, merge};
 
 /// Switch the address book's routes on.
 #[command("contacts:enable")]
@@ -108,13 +107,14 @@ pub async fn export_contact(
         console.error(format!("There is no contact {id}."));
         return Ok(1);
     };
-    let format = match format_asked(Some(&format)) {
+    let format = match ExportFormat::asked(Some(&format)) {
         Ok(format) => format,
         Err(error) => return refused(console, error),
     };
 
     let exported = export(contact, format, ExportedBy::Console, Vec::new()).await?;
-    console.line(exported.content.trim_end());
+    // The vCard's lines end in CRLF: the line the console ends with `\n` keeps the last one's `\r`.
+    console.line(exported.content.strip_suffix('\n').unwrap_or(&exported.content));
     Ok(0)
 }
 

@@ -2,9 +2,8 @@
 
 use laravel::http::Download;
 use laravel::prelude::*;
-use laravel::validation::InvalidInput;
 
-use crate::{Contact, ContactsUser, ExportFormat, ExportedBy, ParseError, export};
+use crate::{Contact, ContactsUser, ExportFormat, ExportedBy, export};
 
 /// What the export reads from the query string.
 #[laravel::query]
@@ -16,22 +15,14 @@ pub(crate) struct Exporting {
 impl Exporting {
     /// The format asked for, or `422` under `format` for one that is neither.
     pub(crate) fn format(&self) -> laravel::Result<ExportFormat> {
-        format_asked(self.format.as_deref())
-    }
-}
-
-/// The format asked for, vCard without one, or `422` under `format` for one that is neither.
-pub(crate) fn format_asked(format: Option<&str>) -> laravel::Result<ExportFormat> {
-    match format.filter(|format| !format.is_empty()).map(str::parse) {
-        None => Ok(ExportFormat::default()),
-        Some(Ok(format)) => Ok(format),
-        Some(Err(error)) => Err(InvalidInput::new().with("format", ParseError::message(error)).into()),
+        ExportFormat::asked(self.format.as_deref())
     }
 }
 
 /// `GET /contacts/{contact}/export`: the contact as a file in the `format` asked for, with what the application holds
-/// about it for the user. The file is named by the contact's key alone, so no personal data is in a header, and no
-/// cache keeps it.
+/// about it for the user. The file is named by the contact's key alone, so no personal data is in a header, no cache
+/// keeps it, and no browser reads it as anything but its type, even where the application leaves out the security
+/// headers.
 pub(crate) async fn show<U: ContactsUser>(
     user: Authenticated<U>,
     contact: Contact,
@@ -43,5 +34,6 @@ pub(crate) async fn show<U: ContactsUser>(
 
     Ok(Download::new(exported.file_name, exported.content)
         .content_type(format.media_type())
-        .with_header("cache-control", "no-store"))
+        .with_header("cache-control", "no-store")
+        .with_header("x-content-type-options", "nosniff"))
 }

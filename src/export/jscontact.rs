@@ -3,8 +3,8 @@
 use laravel::time::{Dates, Timestamp};
 use serde_json::{Map, Value, json};
 
-use super::Held;
 use super::vcard::{address_type, product};
+use super::{Group, Held};
 use crate::{ContactKind, EmailKind, PhoneKind};
 
 /// The card of `held`, as JSON.
@@ -14,7 +14,6 @@ pub(super) fn write(held: &Held) -> laravel::Result<String> {
 
 fn card(held: &Held) -> Value {
     let contact = &held.contact;
-    let groups = Groups::of(held);
     let mut card = Map::new();
     let mut set = |property: &str, value: Value| {
         if !is_empty(&value) {
@@ -31,14 +30,14 @@ fn card(held: &Held) -> Value {
     set("name", name(held));
     set("emails", emails(held));
     set("phones", phones(held));
-    set("addresses", addresses(held, &groups));
+    set("addresses", addresses(held));
     if held.is_person() {
-        set("organizations", organizations(held, &groups));
-        set("titles", titles(held, &groups));
+        set("organizations", organizations(held));
+        set("titles", titles(held));
     }
-    set("relatedTo", related(held, &groups));
+    set("relatedTo", related(held));
     set("notes", notes(held));
-    set("vCardProps", Value::Array(groups.labels(held)));
+    set("vCardProps", Value::Array(labels(held)));
     Value::Object(card)
 }
 
@@ -85,7 +84,7 @@ fn phones(held: &Held) -> Value {
     numbered("phone", phones)
 }
 
-fn addresses(held: &Held, groups: &Groups) -> Value {
+fn addresses(held: &Held) -> Value {
     let addresses = held.contact.addresses.iter().enumerate().map(|(at, address)| {
         let mut components = Vec::new();
         let mut component = |kind: &str, value: Option<&str>| {
@@ -104,27 +103,27 @@ fn addresses(held: &Held, groups: &Groups) -> Value {
             other => other,
         };
         let entry = json!({ "components": components, "countryCode": address.country.as_str(), "pref": at + 1 });
-        grouped(with_context(entry, context), groups.addresses[at])
+        grouped(with_context(entry, context), held.groups.addresses[at])
     });
     numbered("address", addresses)
 }
 
 /// A person's organizations, each in the group of its place.
-fn organizations(held: &Held, groups: &Groups) -> Value {
+fn organizations(held: &Held) -> Value {
     let organizations = held
         .affiliations
         .iter()
-        .zip(&groups.affiliations)
+        .zip(&held.groups.affiliations)
         .map(|(affiliated, group)| grouped(json!({ "name": affiliated.display_name }), Some(*group)));
     numbered("org", organizations)
 }
 
 /// A person's function at each organization, as a role there.
-fn titles(held: &Held, groups: &Groups) -> Value {
+fn titles(held: &Held) -> Value {
     let titles = held
         .affiliations
         .iter()
-        .zip(&groups.affiliations)
+        .zip(&held.groups.affiliations)
         .enumerate()
         .filter_map(|(at, (affiliated, group))| {
             let function = affiliated.function.as_ref()?;
@@ -136,9 +135,9 @@ fn titles(held: &Held, groups: &Groups) -> Value {
 
 /// A person's organizations, an organization's people as its contacts, and the contacts merged into this one as the
 /// same one under another UID.
-fn related(held: &Held, groups: &Groups) -> Value {
+fn related(held: &Held) -> Value {
     let mut related = Map::new();
-    for (affiliated, group) in held.affiliations.iter().zip(&groups.affiliations) {
+    for (affiliated, group) in held.affiliations.iter().zip(&held.groups.affiliations) {
         let relation = if held.is_person() {
             json!({})
         } else {
@@ -167,57 +166,26 @@ fn notes(held: &Held) -> Value {
     Value::Object(notes)
 }
 
-/// The vCard groups the card's entries come from, as RFC 9555 keeps them: a labeled address, and each place at an
-/// organization with its name, function and contact.
-struct Groups {
-    /// Each address's group, for an address with a label.
-    addresses: Vec<Option<usize>>,
-    /// Each place's group.
-    affiliations: Vec<usize>,
+/// The vCard's `X-ABLabel` properties in jCard form (RFC 7095), which JSContact has no property for: an address's
+/// label, and the name of an organization's person.
+fn labels(held: &Held) -> Vec<Value> {
+    let addresses = held
+        .contact
+        .addresses
+        .iter()
+        .zip(&held.groups.addresses)
+        .filter_map(|(address, group)| Some(label(address.label.as_ref()?, (*group)?)));
+    let people = held
+        .affiliations
+        .iter()
+        .zip(&held.groups.affiliations)
+        .filter(|_| !held.is_person())
+        .map(|(affiliated, group)| label(&affiliated.display_name, *group));
+    addresses.chain(people).collect()
 }
 
-impl Groups {
-    /// The groups in the order the vCard gives them out.
-    fn of(held: &Held) -> Self {
-        let mut next = 0;
-        let mut group = || {
-            next += 1;
-            next
-        };
-        let addresses = held
-            .contact
-            .addresses
-            .iter()
-            .map(|address| address.label.as_ref().map(|_| group()))
-            .collect();
-        let affiliations = held.affiliations.iter().map(|_| group()).collect();
-        Self {
-            addresses,
-            affiliations,
-        }
-    }
-
-    /// The vCard's `X-ABLabel` properties in jCard form (RFC 7095), which JSContact has no property for: an address's
-    /// label, and the name of an organization's person.
-    fn labels(&self, held: &Held) -> Vec<Value> {
-        let addresses = held
-            .contact
-            .addresses
-            .iter()
-            .zip(&self.addresses)
-            .filter_map(|(address, group)| Some(label(address.label.as_ref()?, (*group)?)));
-        let people = held
-            .affiliations
-            .iter()
-            .zip(&self.affiliations)
-            .filter(|_| !held.is_person())
-            .map(|(affiliated, group)| label(&affiliated.display_name, *group));
-        addresses.chain(people).collect()
-    }
-}
-
-fn label(text: &str, group: usize) -> Value {
-    json!(["x-ablabel", { "group": format!("item{group}") }, "text", text])
+fn label(text: &str, group: Group) -> Value {
+    json!(["x-ablabel", { "group": group.to_string() }, "text", text])
 }
 
 /// `entries` keyed as JSContact's `Id`s: `email1`, `email2`, …
@@ -231,9 +199,9 @@ fn numbered(prefix: &str, entries: impl Iterator<Item = Value>) -> Value {
 }
 
 /// `entry` with the vCard group it comes from, as RFC 9555's `vCardParams` keeps it.
-fn grouped(mut entry: Value, group: Option<usize>) -> Value {
+fn grouped(mut entry: Value, group: Option<Group>) -> Value {
     if let Some(group) = group {
-        entry["vCardParams"] = json!({ "group": format!("item{group}") });
+        entry["vCardParams"] = json!({ "group": group.to_string() });
     }
     entry
 }

@@ -19,7 +19,6 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::http::contacts::{Added, kind_asked, linked, with_kind_message};
-use crate::http::exports::format_asked;
 use crate::http::merges::Merging;
 use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
 use crate::messages::{
@@ -29,8 +28,8 @@ use crate::messages::{
 use crate::shown;
 use crate::writing::lock_database_on_sqlite;
 use crate::{
-    Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, MergeRefused, Seen, Stale,
-    WrittenAffiliation, WrittenContact,
+    Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, ExportFormat, MergeRefused,
+    Seen, Stale, WrittenAffiliation, WrittenContact,
 };
 
 /// A holder of MCP tokens who may be someone the address book asks: the application's user behind a token.
@@ -307,7 +306,7 @@ impl Action {
             Self::Export => {
                 let contact = Contact::query().find(key(input.clone()).await?).await?.or_abort(404)?;
                 let Formatting { format } = arguments(input).await?;
-                let format = format_asked(format.as_deref())?;
+                let format = ExportFormat::asked(format.as_deref())?;
                 let sections = user.export_sections(contact.id).await?;
                 answer(&crate::export(contact, format, crate::ExportedBy::User, sections).await?)
             }

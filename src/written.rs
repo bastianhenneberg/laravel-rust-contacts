@@ -10,6 +10,7 @@ use crate::messages::{
     EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
     PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE,
 };
+use crate::text::Text;
 use crate::{AddressKind, ContactKind, CountryCode, EmailAddress, EmailKind, PhoneKind, PhoneNumber};
 
 /// The longest a sort key is: the column's length.
@@ -40,13 +41,13 @@ pub struct WrittenContact {
     /// A person or an organization.
     pub kind: ContactKind,
     /// A person's given name.
-    #[validate(max_length(120))]
+    #[validate(max_length(120), Text::Name)]
     pub given_name: Option<String>,
     /// A person's family name.
-    #[validate(max_length(120))]
+    #[validate(max_length(120), Text::Name)]
     pub family_name: Option<String>,
     /// An organization's name.
-    #[validate(max_length(200))]
+    #[validate(max_length(200), Text::Name)]
     pub name: Option<String>,
     /// The email addresses, the first the one to write to.
     #[validate(max_items(20))]
@@ -62,7 +63,7 @@ pub struct WrittenContact {
     #[serde(default)]
     pub addresses: Vec<WrittenAddress>,
     /// A note about the contact.
-    #[validate(max_length(10_000))]
+    #[validate(max_length(10_000), Text::Lines)]
     pub note: Option<String>,
 }
 
@@ -112,22 +113,22 @@ pub struct WrittenAddress {
     /// What it is for.
     pub kind: AddressKind,
     /// A name for the address, such as "Warehouse North".
-    #[validate(max_length(120))]
+    #[validate(max_length(120), Text::Line)]
     pub label: Option<String>,
     /// Street and number.
-    #[validate(required, max_length(200))]
+    #[validate(required, max_length(200), Text::Line)]
     pub street: String,
     /// A line more, such as a floor or "c/o".
-    #[validate(max_length(200))]
+    #[validate(max_length(200), Text::Lines)]
     pub extended: Option<String>,
     /// The postal code, where the country has them.
-    #[validate(max_length(16))]
+    #[validate(max_length(16), Text::Line)]
     pub postal_code: Option<String>,
     /// The town or city.
-    #[validate(required, max_length(120))]
+    #[validate(required, max_length(120), Text::Line)]
     pub locality: String,
     /// The state, province or region, where the country writes one.
-    #[validate(max_length(120))]
+    #[validate(max_length(120), Text::Line)]
     pub region: Option<String>,
     /// The country as a code of ISO 3166-1, such as `DE`.
     #[validate(required)]

@@ -111,6 +111,13 @@ gespeicherte `delivery_address_id` zeigte nach dem nächsten ins Leere.
 
 Kontakte nur über diese Funktionen schreiben: Sie pflegen die Spalten, aus denen Suche und Reihenfolge lesen.
 
+Ein Text hält kein Steuerzeichen, etwa NUL, das PostgreSQL nicht speichern kann, oder ein Escape, auf das ein Terminal
+reagiert: `422` mit `contacts_text_control_character` unter seinem Feld. Eine Notiz und die Zusatzzeile einer Anschrift
+behalten ihre Zeilenumbrüche und Tabs. Ein Name, einer Person wie eines Unternehmens, hält auch keine Bidi-Einbettung,
+-Überschreibung oder -Isolierung (U+202A bis U+202E, U+2066 bis U+2069), die ihn als anderen Namen zeigte:
+`contacts_name_turned_around`. NUL und Leerzeichen an beiden Enden eines Texts aus einer Anfrage schneidet das Framework
+ab, wie Laravels `TrimStrings`.
+
 ### Exportieren
 
 `export(contact, format, by, sections)` schreibt alles, was das Adressbuch über einen Kontakt weiß, in eine Datei, für
@@ -119,7 +126,8 @@ Anschriften mit ihrer Art und in ihrer Reihenfolge, die Notiz, bei einer Person 
 dort, bei einem Unternehmen seine Personen, und die UIDs der in ihn zusammengeführten Kontakte. `ExportFormat::VCard`
 schreibt vCard 4.0 (RFC 6350, mit den Anschriftsarten aus RFC 9554 und dem Ländercode aus RFC 8605),
 `ExportFormat::JsContact` schreibt JSContact (RFC 9553), beide so abgebildet, wie RFC 9555 das eine ins andere
-übersetzt; die beiden sagen also dasselbe. Der Export eines Unternehmens hält höchstens `PEOPLE_EXPORTED` (10.000)
+übersetzt; die beiden sagen also dasselbe, nur einen Zeilenumbruch schreibt die vCard wie RFC 6350 als `\n`, auch
+einen als `\r\n` geschriebenen. Der Export eines Unternehmens hält höchstens `PEOPLE_EXPORTED` (10.000)
 Personen: Eines mit mehr wird abgelehnt, `422` mit `contacts_export_too_large` unter `id`.
 
 Was die Anwendung über den Kontakt jenseits des Adressbuchs weiß, kommt aus `ContactsUser::export_sections`, jeder
@@ -129,6 +137,9 @@ Kunden. Gefragt wird mit dem Benutzer, der exportiert, sie hält also nur, was e
 Bevor der Export hinausgeht, kommt `ContactExported` mit dem Kontakt, dem Format und dem, der exportiert hat,
 `ExportedBy::User` oder `ExportedBy::Console`: Dort schreibt die Anwendung ins Audit-Protokoll. Ein Listener, der
 scheitert, hält den Export an; so geht kein Export hinaus, den das Protokoll nicht kennt.
+
+Der Export liest seine Listen nacheinander, nicht als einen Stand: Eine Änderung im selben Augenblick kann sich in nur
+einigen zeigen. Für den Kontakt, wie er nach der Änderung ist, erneut exportieren.
 
 ## Wer was darf
 
@@ -153,9 +164,9 @@ impl ContactsUser for User {
 ```
 
 Mit laravel-rust-permissions beantwortet das eine Gruppe `contacts` mit `contacts.view`, `contacts.create`,
-`contacts.update`, `contacts.delete`, `contacts.merge` und `contacts.export`. Wer `View` darf, sieht alle Kontakte, und jede Route
-verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu, eine Rolle, die Kontakte ändern
-darf, braucht also auch `contacts.view`. Drei weitere Methoden haben eine Vorgabe:
+`contacts.update`, `contacts.delete`, `contacts.merge` und `contacts.export`. Wer `View` darf, sieht alle Kontakte, und
+jede Route verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu, eine Rolle, die Kontakte
+ändern darf, braucht also auch `contacts.view`. Drei weitere Methoden haben eine Vorgabe:
 
 - `links(&ids)`: was die Anwendung neben jedem Kontakt zeigt, etwa „Kunde K-10023“ mit dem Weg zum Kunden, als
   `ContactLink::new(label, href)`. Einmal für eine ganze Seite gefragt, also mit einer Abfrage je Art von Link
@@ -255,9 +266,9 @@ bewahren Sie es nicht länger auf, als Sie es brauchen.
 ## Seiten
 
 Mit dem Feature `ui` bekommt ein Browser von denselben Routen Seiten, mit Inertia gerendert, und ein Client, der JSON
-verlangt, weiter JSON: die Liste mit ihrer Suche, einen Kontakt mit seinen möglichen Dubletten und seinem Export, die Formulare zum
-Anlegen und Ändern und das Zusammenführen, das beide Kontakte nebeneinander zeigt und was aus ihnen wird, bevor etwas
-zusammengeführt ist. Drei Routen zeigen nur Formulare und kommen mit dem Feature:
+verlangt, weiter JSON: die Liste mit ihrer Suche, einen Kontakt mit seinen möglichen Dubletten und seinem Export, die
+Formulare zum Anlegen und Ändern und das Zusammenführen, das beide Kontakte nebeneinander zeigt und was aus ihnen wird,
+bevor etwas zusammengeführt ist. Drei Routen zeigen nur Formulare und kommen mit dem Feature:
 
 | Methode | Pfad | Recht | Seite |
 |---|---|---|---|

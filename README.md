@@ -105,6 +105,12 @@ stored `delivery_address_id` would point at nothing after the next one.
 
 Write contacts only through these functions: they keep the columns a search and the order read from.
 
+A text holds no control character, such as NUL, which PostgreSQL can't store, or an escape a terminal acts on: `422`
+with `contacts_text_control_character` under its field. A note and an address's extra line keep their line breaks and
+tabs. A name, a person's or an organization's, holds no bidi embedding, override or isolate either (U+202A to U+202E,
+U+2066 to U+2069), which would show it as another name: `contacts_name_turned_around`. The framework trims NUL and
+spaces at both ends of a text it reads from a request, as Laravel's `TrimStrings` does.
+
 ### Exporting
 
 `export(contact, format, by, sections)` writes everything the address book holds about a contact into one file, for a
@@ -112,7 +118,8 @@ request for access (GDPR Art. 15) or for taking the data elsewhere (Art. 20): it
 and postal addresses with their kinds and in their order, its note, a person's organizations with the function there
 or an organization's people, and the UIDs of the contacts merged into it. `ExportFormat::VCard` writes vCard 4.0
 (RFC 6350, with RFC 9554's address types and RFC 8605's country code), `ExportFormat::JsContact` writes JSContact
-(RFC 9553), both mapped as RFC 9555 converts one into the other, so the two say the same. An organization's export
+(RFC 9553), both mapped as RFC 9555 converts one into the other, so the two say the same; only a line break the
+vCard writes as RFC 6350 does, `\n`, also for one written `\r\n`. An organization's export
 holds at most `PEOPLE_EXPORTED` (10,000) people: one with more is refused, `422` with `contacts_export_too_large`
 under `id`.
 
@@ -123,6 +130,9 @@ It is asked with the user who exports, so it holds only what they may see; none 
 Before the export leaves, `ContactExported` comes with the contact, the format and who exported it, `ExportedBy::User`
 or `ExportedBy::Console`: write it to the audit log there. A listener that fails stops the export, so no export leaves
 that the log doesn't hold.
+
+The export reads its lists one after another, not as one snapshot: a change made in the same moment may show in some of
+them only. Export again for the contact as it is after the change.
 
 ## Who may do what
 
@@ -147,9 +157,9 @@ impl ContactsUser for User {
 ```
 
 With laravel-rust-permissions, a group `contacts` with `contacts.view`, `contacts.create`, `contacts.update`,
-`contacts.delete`, `contacts.merge` and `contacts.export` answers it. Everyone who may `View` sees every contact, and every route needs
-`View`, as each answers with contacts: the other abilities come on top of it, so a role that may change contacts needs
-`contacts.view` as well. Three more methods have a default:
+`contacts.delete`, `contacts.merge` and `contacts.export` answers it. Everyone who may `View` sees every contact, and
+every route needs `View`, as each answers with contacts: the other abilities come on top of it, so a role that may
+change contacts needs `contacts.view` as well. Three more methods have a default:
 
 - `links(&ids)`: what the application shows beside each contact, such as "Customer K-10023" leading to the customer, as
   `ContactLink::new(label, href)`. Asked once for a whole page, so answer with one query per kind of link; it depends on
@@ -246,9 +256,9 @@ there after the contact is deleted, until the application prunes the log. Name t
 ## Pages
 
 With the `ui` feature a browser gets pages from the same routes, rendered with Inertia, and a client that asks for JSON
-still gets JSON: the list with its search, a contact with its possible duplicates and its export, the forms to add and to change a
-contact, and the merge, which shows both contacts side by side and what they become before anything is merged. Three
-routes show only forms and come with the feature:
+still gets JSON: the list with its search, a contact with its possible duplicates and its export, the forms to add and
+to change a contact, and the merge, which shows both contacts side by side and what they become before anything is
+merged. Three routes show only forms and come with the feature:
 
 | Method | Path | Ability | Page |
 |---|---|---|---|

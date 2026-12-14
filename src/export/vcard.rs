@@ -2,7 +2,7 @@
 
 use laravel::time::{Dates, Timestamp};
 
-use super::Held;
+use super::{Group, Held};
 use crate::{AddressKind, ContactKind, EmailKind, PhoneKind};
 
 /// How many octets a line holds at most, without its CRLF (RFC 6350, section 3.2).
@@ -53,7 +53,7 @@ pub(super) fn write(held: &Held) -> String {
         ));
     }
     for (at, address) in contact.addresses.iter().enumerate() {
-        let group = address.label.as_ref().map(|_| card.group());
+        let group = held.groups.addresses[at];
         let components = [
             "",
             address.extended.as_deref().unwrap_or_default(),
@@ -65,19 +65,18 @@ pub(super) fn write(held: &Held) -> String {
         ];
         card.line(&format!(
             "{}ADR{}{};CC={}:{}",
-            prefix(group.as_deref()),
+            prefix(group),
             types(address_type(contact.kind, address.kind)),
             pref(at),
             address.country,
             structured(&components)
         ));
-        if let (Some(group), Some(label)) = (&group, &address.label) {
+        if let (Some(group), Some(label)) = (group, &address.label) {
             card.line(&format!("{group}.X-ABLabel:{}", text(label)));
         }
     }
 
-    for affiliated in &held.affiliations {
-        let group = card.group();
+    for (affiliated, group) in held.affiliations.iter().zip(&held.groups.affiliations) {
         if held.is_person() {
             card.line(&format!("{group}.ORG:{}", text(&affiliated.display_name)));
             if let Some(function) = &affiliated.function {
@@ -126,11 +125,10 @@ pub(super) fn address_type(contact: ContactKind, address: AddressKind) -> Option
     }
 }
 
-/// The lines of a card, and the property groups given out so far.
+/// The lines of a card.
 #[derive(Default)]
 struct Card {
     text: String,
-    groups: usize,
 }
 
 impl Card {
@@ -138,15 +136,9 @@ impl Card {
     fn line(&mut self, line: &str) {
         fold(line, &mut self.text);
     }
-
-    /// A group of its own, for properties that belong together: `item1`, `item2`, …
-    fn group(&mut self) -> String {
-        self.groups += 1;
-        format!("item{}", self.groups)
-    }
 }
 
-fn prefix(group: Option<&str>) -> String {
+fn prefix(group: Option<Group>) -> String {
     group.map_or_else(String::new, |group| format!("{group}."))
 }
 
