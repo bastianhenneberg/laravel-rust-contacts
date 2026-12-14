@@ -32,7 +32,9 @@ name an application translates it by.
 `ContactsServiceProvider` adds the tables to the application's migrations: `contacts`, and `contact_emails`,
 `contact_phones` and `contact_addresses` with a contact's lists, each entry at its position. The first entry is the one
 to use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm` extension, so
-the application's migrations need a database user that may create it: the database's owner does since PostgreSQL 13.
+the application's migrations need a database user with the `CREATE` privilege on the database, as its owner has:
+since PostgreSQL 13 `pg_trgm` is a trusted extension, which needs no superuser. A login without that privilege, such as
+one the application only reads and writes with, is refused.
 
 ```rust
 providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));
