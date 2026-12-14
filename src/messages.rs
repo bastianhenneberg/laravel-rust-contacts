@@ -13,7 +13,8 @@ laravel_rust_support::messages! {
     /// Antarctica.
     PHONE_NUMBER_WITHOUT_COUNTRY = "Enter the phone number with its country code, such as +49.";
     /// The error for a phone number dialed with `00` that, from the default country, could be two different numbers.
-    PHONE_NUMBER_AMBIGUOUS = "This phone number could be two different numbers. Enter it with + and its country code, such as +49.";
+    PHONE_NUMBER_AMBIGUOUS = "This phone number could be two different numbers. \
+        Enter it with + and its country code, such as +49.";
     /// The error for text that isn't a country code of ISO 3166-1.
     COUNTRY_CODE_UNKNOWN = "Enter a two-letter country code of ISO 3166-1, such as DE.";
 }

@@ -149,7 +149,8 @@ const BLANK_BRAILLE_PATTERN: char = '\u{2800}';
 /// Whether a character can't be seen or changes how the text around it is shown: a control character (Unicode's
 /// general category Cc), a format character such as a zero-width space, a byte order mark or a bidi override (Cf),
 /// a line or paragraph separator (Zl, Zp), a character Unicode lets a renderer leave out
-/// (`Default_Ignorable_Code_Point`), such as a Hangul filler, a variation selector or the combining grapheme joiner, or the blank Braille pattern.
+/// (`Default_Ignorable_Code_Point`), such as a Hangul filler, a variation selector or the combining grapheme
+/// joiner, or the blank Braille pattern.
 fn is_invisible(character: char) -> bool {
     character == BLANK_BRAILLE_PATTERN
         || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
