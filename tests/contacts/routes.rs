@@ -445,6 +445,23 @@ async fn a_change_that_doesnt_pass_changes_nothing(app: Application) -> laravel:
     .await;
     without_version.assert_unprocessable();
     assert!(without_version.json()["errors"].get("version").is_some());
+    // Without its version, a change hears at once what else is wrong, with the contact's checks and its values.
+    for (body, field) in [
+        (json!({ "kind": "org", "name": " " }), "name"),
+        (
+            json!({ "kind": "org", "name": "Engines", "emails": [{ "address": "no", "kind": "work" }] }),
+            "emails.0.address",
+        ),
+        (json!({ "kind": "org", "name": "Engines", "emails": "none" }), "emails"),
+    ] {
+        let both = send(&app, "PUT", &path, Some(&user), Some(body)).await;
+        both.assert_unprocessable();
+        let errors = &both.json()["errors"];
+        assert!(
+            errors.get("version").is_some() && errors.get(field).is_some(),
+            "{field}: {errors}"
+        );
+    }
 
     assert_eq!(find(engines.id).await?.unwrap(), engines);
     Ok(())

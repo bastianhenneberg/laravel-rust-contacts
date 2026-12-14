@@ -9,6 +9,7 @@ use laravel::validation::InvalidInput;
 use serde::Serialize;
 
 use super::{PER_PAGE, SeenVersion, unless_stale};
+use crate::settings::Settings;
 use crate::{
     Contact, ContactId, ContactKind, ContactLink, ContactsUser, ParseError, PossibleDuplicate, Seen, WrittenContact,
 };
@@ -100,8 +101,7 @@ pub(crate) async fn update<U: ContactsUser>(
     request: Request,
 ) -> laravel::Result<Response> {
     let changed = async {
-        let SeenVersion { version } = request.parse()?;
-        let written: WrittenContact = request.parse()?;
+        let (version, written) = version_and_contact(&request).await?;
         let contact = crate::update(Seen::new(contact.id, version), written).await?;
         Ok(Json(contact).into_response())
     };
@@ -123,6 +123,38 @@ pub(crate) async fn destroy<U: ContactsUser>(
     };
 
     unless_stale(&*user, deleted.await)
+}
+
+/// The version a change was made on and the contact it writes, or `422` with the messages of both at once: a change
+/// without its version also hears what is wrong with the contact.
+async fn version_and_contact(request: &Request) -> laravel::Result<(i64, WrittenContact)> {
+    match (request.parse::<SeenVersion>(), request.parse::<WrittenContact>()) {
+        (Ok(SeenVersion { version }), Ok(written)) => Ok((version, written)),
+        (Ok(_), Err(wrong_contact)) => Err(wrong_contact),
+        (Err(no_version), Err(wrong_contact)) => Err(together(no_version, Some(&wrong_contact))),
+        (Err(no_version), Ok(written)) => {
+            let default_country = laravel::resolve::<Settings>().await?.default_country;
+            let wrong_contact = written.checked(default_country).await.err();
+            Err(together(no_version, wrong_contact.as_ref()))
+        }
+    }
+}
+
+/// The messages of `first` and of `second` as one `422`, when both are input that doesn't pass; otherwise `first`.
+fn together(first: laravel::Error, second: Option<&laravel::Error>) -> laravel::Error {
+    let (Some(first_input), Some(second_input)) = (
+        first.downcast_ref::<InvalidInput>(),
+        second.and_then(|second| second.downcast_ref::<InvalidInput>()),
+    ) else {
+        return first;
+    };
+    let mut both = InvalidInput::new();
+    for (field, messages) in first_input.errors().iter().chain(second_input.errors()) {
+        for message in messages {
+            both.add(field.clone(), message.clone());
+        }
+    }
+    both.into()
 }
 
 fn linked(contact: Contact, links: &mut HashMap<ContactId, Vec<ContactLink>>) -> Linked {
