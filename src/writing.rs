@@ -11,7 +11,7 @@ use crate::messages::CONTACT_CHANGED;
 use crate::reading::{loaded, with_channels};
 use crate::settings::Settings;
 use crate::written::{Checked, WrittenContact};
-use crate::{Contact, ContactId, EmailAddress, PhoneNumber};
+use crate::{Contact, ContactId, EmailAddress, PersonalText, PhoneNumber};
 
 /// How often a change runs again when the database cancels its transaction for another one: SQLite, which locks the
 /// whole database instead of a row, cancels the second of two changes at the same time, which then finds the contact
@@ -36,7 +36,7 @@ pub struct PossibleDuplicate {
     /// The other contact.
     pub id: ContactId,
     /// The name it is shown with.
-    pub display_name: String,
+    pub display_name: PersonalText,
     /// What both have.
     pub shares: Shared,
 }
@@ -258,12 +258,16 @@ async fn insert_channels(id: ContactId, checked: &Checked) -> laravel::Result<()
 
 /// The other contacts that have one of the contact's email addresses or phone numbers, in the order of their names.
 async fn possible_duplicates(contact: &Contact) -> laravel::Result<Vec<PossibleDuplicate>> {
-    let addresses: Vec<String> = contact.emails.iter().map(|email| email.address_lower.clone()).collect();
+    let addresses: Vec<&str> = contact
+        .emails
+        .iter()
+        .map(|email| email.address_lower.as_str())
+        .collect();
     let numbers: Vec<&str> = contact.phones.iter().map(|phone| phone.e164.as_str()).collect();
     let mut found = Vec::new();
 
     if !addresses.is_empty() {
-        let rows: Vec<(ContactId, String, EmailAddress)> = db::table("contact_emails")
+        let rows: Vec<(ContactId, PersonalText, EmailAddress)> = db::table("contact_emails")
             .join("contacts", col("contacts.id").eq(col("contact_emails.contact_id")))
             .filter(col("contact_emails.address_lower").is_in(&addresses))
             .filter(col("contacts.id").ne(contact.id))
@@ -279,7 +283,7 @@ async fn possible_duplicates(contact: &Contact) -> laravel::Result<Vec<PossibleD
         }));
     }
     if !numbers.is_empty() {
-        let rows: Vec<(ContactId, String, PhoneNumber)> = db::table("contact_phones")
+        let rows: Vec<(ContactId, PersonalText, PhoneNumber)> = db::table("contact_phones")
             .join("contacts", col("contacts.id").eq(col("contact_phones.contact_id")))
             .filter(col("contact_phones.e164").is_in(&numbers))
             .filter(col("contacts.id").ne(contact.id))

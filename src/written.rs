@@ -1,6 +1,8 @@
 //! A contact as someone writes it, in a form, as JSON, through MCP or on the console, and the checks it passes before
 //! it is stored.
 
+use std::fmt;
+
 use laravel::validation::{InvalidInput, Validate};
 
 use crate::folding::{fold, fold_umlauts};
@@ -33,7 +35,7 @@ const SORT_KEY_LENGTH: usize = 254;
 /// };
 /// ```
 #[laravel::input]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct WrittenContact {
     /// A person or an organization.
     pub kind: ContactKind,
@@ -83,7 +85,7 @@ impl WrittenContact {
 
 /// An email address as someone writes it.
 #[laravel::input]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct WrittenEmail {
     /// The address, such as `ada@example.com`.
     #[validate(required)]
@@ -94,7 +96,7 @@ pub struct WrittenEmail {
 
 /// A phone number as someone writes it.
 #[laravel::input]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct WrittenPhone {
     /// The number, such as `040 123456` or `+49 40 123456`.
     #[validate(required)]
@@ -105,7 +107,7 @@ pub struct WrittenPhone {
 
 /// A postal address as someone writes it.
 #[laravel::input]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct WrittenAddress {
     /// What it is for.
     pub kind: AddressKind,
@@ -130,6 +132,46 @@ pub struct WrittenAddress {
     /// The country as a code of ISO 3166-1, such as `DE`.
     #[validate(required)]
     pub country: String,
+}
+
+/// Shows the kind and how many entries each list holds, nothing that was written: it is personal data, and debug
+/// output ends up in logs.
+impl fmt::Debug for WrittenContact {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WrittenContact")
+            .field("kind", &self.kind)
+            .field("emails", &self.emails.len())
+            .field("phones", &self.phones.len())
+            .field("addresses", &self.addresses.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Shows only the kind: the address is personal data.
+impl fmt::Debug for WrittenEmail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WrittenEmail")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Shows only the kind: the number is personal data.
+impl fmt::Debug for WrittenPhone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WrittenPhone")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Shows only the kind: the address is personal data.
+impl fmt::Debug for WrittenAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WrittenAddress")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A written contact whose values are read into their types, with what the package derives from them.

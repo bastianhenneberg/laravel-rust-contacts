@@ -8,7 +8,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ContactAddress, ContactEmail, ContactKind, ContactPhone};
+use crate::{ContactAddress, ContactEmail, ContactKind, ContactPhone, PersonalText};
 
 /// The key of a contact, which an application stores where it points at one (`customers.contact_id`).
 ///
@@ -64,16 +64,16 @@ pub struct Contact {
     /// A person or an organization.
     pub kind: ContactKind,
     /// A person's given name.
-    pub given_name: Option<String>,
+    pub given_name: Option<PersonalText>,
     /// A person's family name.
-    pub family_name: Option<String>,
+    pub family_name: Option<PersonalText>,
     /// An organization's name.
-    pub name: Option<String>,
+    pub name: Option<PersonalText>,
     /// The name the contact is shown with: an organization's name, a person's given and family name, or, for a person
     /// without either, the first email address.
-    pub display_name: String,
+    pub display_name: PersonalText,
     /// A note about the contact.
-    pub note: Option<String>,
+    pub note: Option<PersonalText>,
     /// Counts the contact's changes. A change names the version it was made on, and is refused when the contact has
     /// changed since: no one overwrites what someone else saved in between.
     pub version: i64,

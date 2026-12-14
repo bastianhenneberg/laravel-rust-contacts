@@ -8,7 +8,7 @@ async fn found(text: &str) -> laravel::Result<Vec<String>> {
     Ok(page
         .into_items()
         .into_iter()
-        .map(|contact: Contact| contact.display_name)
+        .map(|contact: Contact| contact.display_name.into_string())
         .collect())
 }
 

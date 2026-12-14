@@ -3,7 +3,7 @@
 
 use laravel::db::{Decode, Nullable, Row, Value};
 
-use crate::{CountryCode, EmailAddress, ParseError, PhoneNumber};
+use crate::{CountryCode, EmailAddress, ParseError, PersonalText, PhoneNumber};
 
 /// A value bound as text.
 fn text(value: &str) -> Value<'_> {
@@ -83,6 +83,30 @@ impl<'a> From<&'a CountryCode> for Value<'a> {
 }
 
 impl Nullable for CountryCode {
+    fn null() -> Value<'static> {
+        String::null()
+    }
+}
+
+impl Decode for PersonalText {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
+        String::decode(row, index).map(Self::from)
+    }
+}
+
+impl<'a> From<&'a PersonalText> for Value<'a> {
+    fn from(text_about: &'a PersonalText) -> Self {
+        text(text_about.as_str())
+    }
+}
+
+impl From<PersonalText> for Value<'static> {
+    fn from(text_about: PersonalText) -> Self {
+        Value::Text(Some(text_about.into_string().into()))
+    }
+}
+
+impl Nullable for PersonalText {
     fn null() -> Value<'static> {
         String::null()
     }

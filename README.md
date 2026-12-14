@@ -65,6 +65,9 @@ words of its text count, each with its first hundred characters, so that no text
 phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.
 Contacts come in the order of their names, family name first, and among equal names in the order they were added.
 
+Names, notes and the lines of a postal address are `PersonalText`, which reads as a `str`. The debug output of a
+contact, of its events and of a `WrittenContact` shows nothing personal, so that logging one doesn't log the person.
+
 Write contacts only through these functions: they keep the columns a search and the order read from.
 
 ## Limitations

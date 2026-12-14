@@ -49,3 +49,25 @@ async fn contacts_are_found_by_an_email_address_in_any_case(_app: Application) -
     );
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn debug_output_shows_nothing_personal(_app: Application) -> laravel::Result<()> {
+    let written = ada();
+    let contact = added(written.clone()).await?;
+
+    for shown in [format!("{written:?}"), format!("{contact:?}")] {
+        for personal in [
+            "Ada",
+            "Lovelace",
+            "Met at the conference",
+            "ada@example.com",
+            "4940123456",
+            "Jungfernstieg",
+            "Hamburg",
+            "20095",
+        ] {
+            assert!(!shown.contains(personal), "{personal} in {shown}");
+        }
+    }
+    Ok(())
+}

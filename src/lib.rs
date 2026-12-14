@@ -46,6 +46,7 @@ mod events;
 mod folding;
 mod kind;
 mod messages;
+mod personal;
 mod phone;
 mod provider;
 mod reading;
@@ -66,6 +67,7 @@ pub use messages::{
     PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE,
     PHONE_NUMBER_WITHOUT_COUNTRY,
 };
+pub use personal::PersonalText;
 pub use phone::PhoneNumber;
 pub use provider::ContactsServiceProvider;
 pub use reading::{Search, find, find_many, search, with_email};

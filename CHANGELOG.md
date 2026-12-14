@@ -24,3 +24,5 @@ All notable changes to this crate are documented here. The format follows
 - `find`, `find_many`, `with_email` and `search`: contacts with their lists in one query per table, and a search that
   ignores case and accents, finds `Müller` by `mueller`, a phone number however it was written, and pages in a fixed
   order.
+- `PersonalText` for a contact's names, note and postal address lines: it reads as a `str`, and its debug output, as
+  that of the email addresses, phone numbers and a `WrittenContact`, shows nothing personal.

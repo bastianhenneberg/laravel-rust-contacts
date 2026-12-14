@@ -4,7 +4,7 @@ use laravel::Enum;
 use laravel::model::model;
 use serde::{Deserialize, Serialize};
 
-use crate::{ContactId, CountryCode, EmailAddress, PhoneNumber};
+use crate::{ContactId, CountryCode, EmailAddress, PersonalText, PhoneNumber};
 
 /// What an email address is for, as vCard's `TYPE` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
@@ -64,7 +64,7 @@ pub struct ContactEmail {
     pub address: EmailAddress,
     /// The address in lowercase, as addresses are compared.
     #[serde(skip)]
-    pub address_lower: String,
+    pub address_lower: PersonalText,
     /// What the address is for.
     pub kind: EmailKind,
     /// Where it stands in the contact's list, from 0: the first is the one to write to.
@@ -84,7 +84,7 @@ pub struct ContactPhone {
     pub number: PhoneNumber,
     /// The number in E.164 form, without its extension, as numbers are compared.
     #[serde(skip)]
-    pub e164: String,
+    pub e164: PersonalText,
     /// What the number is for.
     pub kind: PhoneKind,
     /// Where it stands in the contact's list, from 0: the first is the one to call.
@@ -103,17 +103,17 @@ pub struct ContactAddress {
     /// What the address is for.
     pub kind: AddressKind,
     /// A name for the address, such as "Warehouse North".
-    pub label: Option<String>,
+    pub label: Option<PersonalText>,
     /// Street and number.
-    pub street: String,
+    pub street: PersonalText,
     /// A line more, such as a floor or "c/o".
-    pub extended: Option<String>,
+    pub extended: Option<PersonalText>,
     /// The postal code, where the country has them.
-    pub postal_code: Option<String>,
+    pub postal_code: Option<PersonalText>,
     /// The town or city.
-    pub locality: String,
+    pub locality: PersonalText,
     /// The state, province or region, where the country writes one.
-    pub region: Option<String>,
+    pub region: Option<PersonalText>,
     /// The country.
     pub country: CountryCode,
     /// Where it stands in the contact's list, from 0.
