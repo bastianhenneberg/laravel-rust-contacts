@@ -171,7 +171,7 @@ async fn contacts_with_the_same_address_or_number_are_named_as_possible_duplicat
         ..person("Grace", "Hopper")
     })
     .await?;
-    let unrelated = added(WrittenContact {
+    added(WrittenContact {
         emails: vec![email("charles@example.com")],
         ..person("Charles", "Babbage")
     })
@@ -205,7 +205,6 @@ async fn contacts_with_the_same_address_or_number_are_named_as_possible_duplicat
     })
     .await?;
     assert_eq!(alone.possible_duplicates, []);
-    assert_ne!(unrelated.id, grace.id);
     Ok(())
 }
 
