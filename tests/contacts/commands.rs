@@ -2,7 +2,7 @@
 
 use laravel::event;
 use laravel::testing::prelude::*;
-use laravel_rust_contacts::{ContactDeleted, ContactsMerged, find};
+use laravel_rust_contacts::{ContactDeleted, ContactExported, ContactsMerged, EXPORT_FORMAT_UNKNOWN, ExportedBy, find};
 
 use crate::common::{self, User, ada, added, count, organization, person};
 
@@ -140,5 +140,40 @@ async fn the_application_refuses_on_the_console_too(app: Application) -> laravel
         .assert_error_output_contains("Both contacts are customers.");
 
     assert_eq!(count("contacts").await?, 2);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn the_operator_exports_a_contact_to_standard_output(app: Application) -> laravel::Result<()> {
+    let lovelace = added(ada()).await?;
+    let events = event::fake().only::<ContactExported>();
+
+    app.command(&format!("contacts:export {}", lovelace.id))
+        .await
+        .assert_successful()
+        .assert_output_contains("BEGIN:VCARD")
+        .assert_output_contains(&format!("UID:urn:uuid:{}", lovelace.uid))
+        .assert_output_contains("END:VCARD");
+    app.command(&format!("contacts:export {} --format jscontact", lovelace.id))
+        .await
+        .assert_successful()
+        .assert_output_contains("\"@type\": \"Card\"");
+    events.assert_dispatched_where::<ContactExported>(|event| {
+        event.contact.id == lovelace.id && event.by == ExportedBy::Console
+    });
+    events.assert_dispatched_times::<ContactExported>(2);
+
+    // A missing contact first, then a format that is none: neither leaves anything.
+    app.command("contacts:export 999999 --format pdf")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("There is no contact 999999.")
+        .assert_output_missing("VCARD");
+    app.command(&format!("contacts:export {} --format pdf", lovelace.id))
+        .await
+        .assert_failed()
+        .assert_error_output_contains(EXPORT_FORMAT_UNKNOWN)
+        .assert_output_missing("Lovelace");
+    events.assert_dispatched_times::<ContactExported>(2);
     Ok(())
 }

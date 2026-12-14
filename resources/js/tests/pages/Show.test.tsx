@@ -38,6 +38,14 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
                 edit={may ? '/crm/contacts/7/edit' : null}
                 destroy={may ? '/crm/contacts/7' : null}
                 merge={may ? '/crm/contacts/7/merges/create' : null}
+                export={
+                    may
+                        ? {
+                              vcard: '/crm/contacts/7/export?format=vcard',
+                              jscontact: '/crm/contacts/7/export?format=jscontact',
+                          }
+                        : null
+                }
                 index="/crm/contacts"
             />,
         );
@@ -73,6 +81,34 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(screen.queryByRole('link', { name: t('contacts.show.edit') })).toBeNull();
         expect(screen.queryByRole('link', { name: t('contacts.show.merge') })).toBeNull();
         expect(screen.queryByRole('button', { name: t('contacts.show.delete') })).toBeNull();
+        expect(screen.queryByRole('button', { name: t('contacts.show.export') })).toBeNull();
+    });
+
+    it('tells why an export was refused', () => {
+        show({ errors: { id: 'Too many people.' } });
+
+        expect(screen.getByText(t('contacts.export.refused'))).toBeTruthy();
+        expect(screen.getByText('Too many people.')).toBeTruthy();
+    });
+
+    it('offers the contact as vCard or JSContact', async () => {
+        show({});
+
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.show.export') }));
+
+        const dialog = screen.getByRole('dialog', { name: t('contacts.export.title') });
+        expect(within(dialog).getByText(t('contacts.export.description'))).toBeTruthy();
+        expect(
+            within(dialog)
+                .getByRole('link', { name: t('contacts.export.vcard') })
+                .getAttribute('href'),
+        ).toBe('/crm/contacts/7/export?format=vcard');
+        expect(
+            within(dialog)
+                .getByRole('link', { name: t('contacts.export.jscontact') })
+                .getAttribute('href'),
+        ).toBe('/crm/contacts/7/export?format=jscontact');
+        expect(visit).not.toHaveBeenCalled();
     });
 
     it('deletes the contact at the version it was read at, after asking', async () => {

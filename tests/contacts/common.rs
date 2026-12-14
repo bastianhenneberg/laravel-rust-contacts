@@ -14,8 +14,8 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_contacts::{
     AddressKind, Contact, ContactAbility, ContactId, ContactKind, ContactLink, ContactsMessage,
-    ContactsServiceProvider, ContactsUser, DeletingContact, DeletionRefused, EmailKind, MergeRefused, MergingContacts,
-    PhoneKind, WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone,
+    ContactsServiceProvider, ContactsUser, DeletingContact, DeletionRefused, EmailKind, ExportSection, MergeRefused,
+    MergingContacts, PhoneKind, WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone,
 };
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -130,8 +130,8 @@ impl User {
 
     /// An account that may do everything.
     pub async fn admin() -> laravel::Result<Self> {
-        use ContactAbility::{Create, Delete, Merge, Update, View};
-        Self::may_do(&[View, Create, Update, Delete, Merge]).await
+        use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+        Self::may_do(&[View, Create, Update, Delete, Merge, Export]).await
     }
 
     /// An account that may do everything, whose rights are read from the database each time they are asked, as an
@@ -140,7 +140,7 @@ impl User {
         create!(User {
             name: CAREFUL,
             password: "secret",
-            abilities: "View,Create,Update,Delete,Merge"
+            abilities: "View,Create,Update,Delete,Merge,Export"
         })
         .await
     }
@@ -176,6 +176,18 @@ impl ContactsUser for User {
                 let link = ContactLink::new(format!("Customer {id}"), format!("/customers/{id}"));
                 (contact, vec![link])
             })
+            .collect())
+    }
+
+    /// The customer's number and terms, for a contact that is one.
+    async fn export_sections(&self, contact: ContactId) -> laravel::Result<Vec<ExportSection>> {
+        let customer: Option<i64> = db::table("customers")
+            .filter(col("contact_id").eq(contact))
+            .value("id")
+            .await?;
+        Ok(customer
+            .map(|id| ExportSection::new(format!("Customer {id}"), ["Payment within 14 days; by transfer"]))
+            .into_iter()
             .collect())
     }
 
@@ -362,7 +374,7 @@ pub mod mcp {
             create!(User {
                 name: "Robot",
                 password: "secret",
-                abilities: "View,Create,Update,Delete,Merge"
+                abilities: "View,Create,Update,Delete,Merge,Export"
             })
             .await
         }

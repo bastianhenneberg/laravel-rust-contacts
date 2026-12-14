@@ -170,6 +170,7 @@ async fn a_contact_shows_with_the_names_of_its_organizations_and_what_the_reader
         .equals("edit", Value::Null)
         .equals("destroy", Value::Null)
         .equals("merge", Value::Null)
+        .equals("export", Value::Null)
         .equals("index", url("/crm/contacts"));
 
     app.get(format!("/crm/contacts/{}", lovelace.id))
@@ -182,7 +183,15 @@ async fn a_contact_shows_with_the_names_of_its_organizations_and_what_the_reader
         )
         .equals("edit", url(&format!("/crm/contacts/{}/edit", lovelace.id)))
         .equals("destroy", url(&format!("/crm/contacts/{}", lovelace.id)))
-        .equals("merge", url(&format!("/crm/contacts/{}/merges/create", lovelace.id)));
+        .equals("merge", url(&format!("/crm/contacts/{}/merges/create", lovelace.id)))
+        .equals(
+            "export.vcard",
+            url(&format!("/crm/contacts/{}/export?format=vcard", lovelace.id)),
+        )
+        .equals(
+            "export.jscontact",
+            url(&format!("/crm/contacts/{}/export?format=jscontact", lovelace.id)),
+        );
     Ok(())
 }
 

@@ -1,12 +1,13 @@
-//! Console commands, so the address book can be looked after without any page: the switch, deleting a contact and
-//! merging two. They act as the operator, through the same functions as the routes: the application's listeners hear
+//! Console commands, so the address book can be looked after without any page: the switch, deleting a contact,
+//! merging two and exporting one. They act as the operator, through the same functions as the routes: the application's listeners hear
 //! of each change, and may refuse it.
 
 use laravel::console::{Console, command};
 use laravel::feature;
 use laravel::validation::InvalidInput;
 
-use crate::{Contact, ContactId, address_book, delete, merge};
+use crate::http::exports::format_asked;
+use crate::{Contact, ContactId, ExportedBy, address_book, delete, export, merge};
 
 /// Switch the address book's routes on.
 #[command("contacts:enable")]
@@ -89,6 +90,32 @@ pub async fn merge_contacts(
         }
         Err(error) => refused(console, error),
     }
+}
+
+/// Export a contact with everything the address book holds about it, as vCard or JSContact, to standard output: for
+/// a request for access, or to take it elsewhere. What the application holds beyond the address book, it exports for
+/// a user; the operator's export holds the address book's part.
+#[command("contacts:export")]
+pub async fn export_contact(
+    /// The key of the contact.
+    id: i64,
+    /// `vcard` or `jscontact`.
+    #[arg(long, default_value = "vcard")]
+    format: String,
+    console: &mut Console,
+) -> laravel::Result<u8> {
+    let Some(contact) = Contact::query().find(ContactId::new(id)).await? else {
+        console.error(format!("There is no contact {id}."));
+        return Ok(1);
+    };
+    let format = match format_asked(Some(&format)) {
+        Ok(format) => format,
+        Err(error) => return refused(console, error),
+    };
+
+    let exported = export(contact, format, ExportedBy::Console, Vec::new()).await?;
+    console.line(exported.content.trim_end());
+    Ok(0)
 }
 
 /// Says why a change was refused, and fails the command; an error that isn't a refusal, such as the database's, is

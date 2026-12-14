@@ -2,3 +2,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# The name of RFC 9553's format, which `doc_markdown` would take for a type; `..` keeps clippy's own list.
+doc-valid-idents = ["JSContact", ".."]

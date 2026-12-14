@@ -2,11 +2,12 @@
 //! order: the ability first, then the contact, then the arguments.
 
 use laravel::db::{self, col, values};
+use laravel::event;
 use laravel::feature;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, ContactAbility, ContactId, KIND_UNKNOWN, MESSAGES, ORGANIZATION_NAME_REQUIRED, PER_PAGE,
-    WrittenAffiliation, address_book, affiliate, find,
+    CONTACT_CHANGED, ContactAbility, ContactExported, ContactId, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN,
+    MESSAGES, ORGANIZATION_NAME_REQUIRED, PER_PAGE, WrittenAffiliation, address_book, affiliate, find,
 };
 use serde_json::Value;
 
@@ -18,7 +19,7 @@ use crate::common::{User, ada, added, count, organization, person};
 /// Every tool, with the ability it needs besides `View` and arguments that don't pass, for the organization
 /// `organization` and the person `person`.
 fn every_tool(organization: ContactId, person: ContactId) -> Vec<(&'static str, ContactAbility, Value)> {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
     vec![
         ("contacts_list", View, json!({ "kind": "nobody" })),
         ("contacts_show", View, json!({ "id": "x" })),
@@ -37,6 +38,11 @@ fn every_tool(organization: ContactId, person: ContactId) -> Vec<(&'static str, 
             "contacts_merge",
             Merge,
             json!({ "id": organization, "version": 1, "from": "x", "from_version": 1 }),
+        ),
+        (
+            "contacts_export",
+            Export,
+            json!({ "id": organization, "format": "pdf" }),
         ),
         ("contacts_people", View, json!({ "id": organization, "page": 0 })),
         (
@@ -81,12 +87,12 @@ async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::R
 
 #[laravel::test(app = create_mcp)]
 async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: Application) -> laravel::Result<()> {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let lovelace = added(ada()).await?;
     let nobody = token(&User::may_do(&[]).await?).await?;
     let viewer = token(&User::may_do(&[View]).await?).await?;
-    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge]).await?).await?;
+    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export]).await?).await?;
     let robot = token(&User::robot().await?).await?;
 
     for (tool, ability, arguments) in every_tool(engines.id, lovelace.id) {
@@ -117,6 +123,7 @@ async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: App
         ),
         ("contacts_people", json!({ "id": engines.id })),
         ("contacts_affiliate", json!({ "id": engines.id, "person": lovelace.id })),
+        ("contacts_export", json!({ "id": lovelace.id })),
     ] {
         assert_eq!(refused(&app, &without_view, tool, arguments).await, FORBIDDEN, "{tool}");
     }
@@ -189,6 +196,7 @@ async fn arguments_that_dont_pass_are_named_by_their_field(app: Application) -> 
         ("contacts_update", "name", Some(ORGANIZATION_NAME_REQUIRED)),
         ("contacts_delete", "version", None),
         ("contacts_merge", "from", None),
+        ("contacts_export", "format", Some(EXPORT_FORMAT_UNKNOWN)),
         ("contacts_people", "page", None),
         ("contacts_affiliate", "position", None),
         ("contacts_unaffiliate", "person", None),
@@ -502,7 +510,7 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
     response.assert_ok();
     let tools = response.json()["result"]["tools"].clone();
     let tools = tools.as_array().cloned().unwrap_or_default();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     let list = tools
         .iter()
         .find(|tool| tool["name"] == json!("contacts_list"))
@@ -532,7 +540,7 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
     let reading = reading_token(&User::admin().await?).await?;
     assert_eq!(
         listed(&app, &reading).await,
-        ["contacts_list", "contacts_show", "contacts_people"]
+        ["contacts_list", "contacts_show", "contacts_export", "contacts_people"]
     );
 
     Ok(())
@@ -555,7 +563,7 @@ async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()
     assert_eq!(answer.json()["error"]["message"], json!("Unknown tool: contacts_show"));
 
     feature::activate(address_book).await?;
-    assert_eq!(listed(&app, &admin).await.len(), 9);
+    assert_eq!(listed(&app, &admin).await.len(), 10);
     let shown = call(&app, &admin, "contacts_show", json!({ "id": lovelace.id })).await;
     assert_eq!(shown["isError"], json!(false));
 
@@ -564,11 +572,11 @@ async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()
 
 #[laravel::test(app = create_mcp)]
 async fn someone_who_may_not_learns_nothing_of_a_missing_contact(app: Application) -> laravel::Result<()> {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
     let lovelace = added(ada()).await?;
     let nobody = token(&User::may_do(&[]).await?).await?;
     let viewer = token(&User::may_do(&[View]).await?).await?;
-    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge]).await?).await?;
+    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export]).await?).await?;
     let missing = ContactId::new(999_999);
 
     for (tool, ability, arguments) in every_tool(missing, lovelace.id) {
@@ -616,7 +624,10 @@ async fn every_tool_says_what_it_does_to_the_contacts(app: Application) -> larav
         .unwrap_or_default();
     for tool in &tools {
         let name = tool["name"].as_str().unwrap_or_default();
-        let reads = matches!(name, "contacts_list" | "contacts_show" | "contacts_people");
+        let reads = matches!(
+            name,
+            "contacts_list" | "contacts_show" | "contacts_export" | "contacts_people"
+        );
         assert_eq!(tool["annotations"]["readOnlyHint"], json!(reads), "{name}");
         if !reads {
             let creates = name == "contacts_create";
@@ -638,7 +649,7 @@ async fn a_holder_who_is_no_person_reads_what_the_tools_do_in_english(app: Appli
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     let list = tools
         .iter()
         .find(|tool| tool["name"] == json!("contacts_list"))
@@ -673,5 +684,36 @@ async fn the_list_takes_as_many_queries_for_a_full_page_as_for_one_contact(app: 
         affiliate(someone.id, engines.id, WrittenAffiliation::at(index)).await?;
     }
     assert_eq!(queries().await, one, "{one}");
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_contact_is_exported_for_someone_who_may(app: Application) -> laravel::Result<()> {
+    use ContactAbility::{Export, View};
+    let lovelace = added(ada()).await?;
+    let exporter = token(&User::may_do(&[View, Export]).await?).await?;
+    let events = event::fake().only::<ContactExported>();
+
+    let vcard = done(&app, &exporter, "contacts_export", json!({ "id": lovelace.id })).await;
+    assert_eq!(vcard["format"], json!("vcard"));
+    assert_eq!(vcard["file_name"], json!(format!("contact-{}.vcf", lovelace.id)));
+    let content = vcard["content"].as_str().unwrap_or_default();
+    assert!(content.starts_with("BEGIN:VCARD\r\nVERSION:4.0\r\n"), "{content}");
+    assert!(content.contains(&format!("UID:urn:uuid:{}", lovelace.uid)), "{content}");
+
+    let card = done(
+        &app,
+        &exporter,
+        "contacts_export",
+        json!({ "id": lovelace.id, "format": "jscontact" }),
+    )
+    .await;
+    let parsed: Value = serde_json::from_str(card["content"].as_str().unwrap_or_default())?;
+    assert_eq!(parsed["uid"], json!(format!("urn:uuid:{}", lovelace.uid)));
+    events.assert_dispatched_where::<ContactExported>(|event| {
+        event.contact.id == lovelace.id && event.by == ExportedBy::User
+    });
+    events.assert_dispatched_times::<ContactExported>(2);
+
     Ok(())
 }

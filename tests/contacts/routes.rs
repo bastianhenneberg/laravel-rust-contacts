@@ -41,7 +41,7 @@ fn nameless() -> Value {
 /// Every route, with the ability it needs and a body that doesn't pass, for the contacts `contact` (an organization)
 /// and `person`.
 fn every_route(contact: ContactId, person: ContactId) -> Vec<(&'static str, String, ContactAbility, Option<Value>)> {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
     #[cfg_attr(not(feature = "ui"), expect(unused_mut, reason = "the pages add their routes"))]
     let mut routes = vec![
         ("GET", "/crm/contacts?kind=nobody".to_owned(), View, None),
@@ -59,6 +59,12 @@ fn every_route(contact: ContactId, person: ContactId) -> Vec<(&'static str, Stri
             format!("/crm/contacts/{contact}/merges"),
             Merge,
             Some(json!({ "from": "x" })),
+        ),
+        (
+            "GET",
+            format!("/crm/contacts/{contact}/export?format=pdf"),
+            Export,
+            None,
         ),
         ("GET", format!("/crm/contacts/{contact}/people"), View, None),
         (
@@ -126,10 +132,10 @@ async fn the_ability_comes_before_the_contact_and_the_input(app: Application) ->
 
 #[laravel::test(app = common::create_app)]
 async fn every_route_needs_view_and_tells_nothing_without_it(app: Application) -> laravel::Result<()> {
-    use ContactAbility::{Create, Delete, Merge, Update};
+    use ContactAbility::{Create, Delete, Export, Merge, Update};
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let ada = added(person("Ada", "Lovelace")).await?;
-    let user = User::may_do(&[Create, Update, Delete, Merge]).await?;
+    let user = User::may_do(&[Create, Update, Delete, Merge, Export]).await?;
 
     for (method, path, _, body) in every_route(engines.id, ada.id) {
         let response = send(&app, method, &path, Some(&user), body).await;
@@ -753,6 +759,6 @@ async fn the_application_keeps_two_contacts_apart_with_its_reason(app: Applicati
 }
 
 fn all_abilities() -> Vec<ContactAbility> {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
-    vec![View, Create, Update, Delete, Merge]
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+    vec![View, Create, Update, Delete, Merge, Export]
 }

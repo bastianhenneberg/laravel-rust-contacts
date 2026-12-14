@@ -5,6 +5,7 @@
 //! input they send.
 
 pub(crate) mod contacts;
+pub(crate) mod exports;
 pub(crate) mod merges;
 pub(crate) mod people;
 

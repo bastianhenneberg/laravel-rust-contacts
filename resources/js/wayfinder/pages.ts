@@ -87,6 +87,19 @@ export type ContactsEmail = { address: ContactsText, kind: ContactsEmailKind, };
 export type ContactsEmailKind = "work" | "home" | "other";
 
 /**
+ * Where a contact's export is, in each format.
+ */
+export type ContactsExports = { 
+/**
+ * As vCard 4.0.
+ */
+vcard: string, 
+/**
+ * As JSContact.
+ */
+jscontact: string, };
+
+/**
  * What a contact's form holds: its kind, names, lists and note.
  */
 export type ContactsFields = { kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, addresses: Array<ContactsAddress>, };
@@ -289,6 +302,8 @@ export type VendorContactsShow = {
     destroy: string | null;
     /** Merging another contact into it, for someone who may. */
     merge: string | null;
+    /** Its export in each format, for someone who may. */
+    export: ContactsExports | null;
     index: string;
 };
 

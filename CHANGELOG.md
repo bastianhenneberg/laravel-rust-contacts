@@ -7,6 +7,15 @@ All notable changes to this crate are documented here. The format follows
 
 ### Added
 
+- `export`: everything the address book holds about a contact as one file, for a request for access (GDPR Art. 15) or
+  for taking the data elsewhere (Art. 20), as vCard 4.0 (RFC 6350) or JSContact (RFC 9553), mapped as RFC 9555
+  converts one into the other: names, channels with kind and order, postal addresses, note, organizations with the
+  function there or an organization's people (at most `PEOPLE_EXPORTED`), and the UIDs of the contacts merged into it.
+  `ContactsUser::export_sections` adds what the application holds, `ContactExported` tells it who exported in which
+  format before the file leaves. The ability `ContactAbility::Export`, the route `GET /contacts/{contact}/export`
+  (`Cache-Control: no-store`, a file name without personal data), the MCP tool `contacts_export`, the command
+  `contacts:export` and, with `ui`, the button "Export" on a contact's page.
+
 - The values of a contact as types, each made only by parsing: `ContactKind` (a person or an organization, stored as
   vCard's `KIND`), `EmailAddress` (as the framework's `email` rule accepts it, with its domain in one form),
   `PhoneNumber` (E.164 and international form, from libphonenumber's metadata; in JSON its `tel:` URI in E.164 form,

@@ -19,11 +19,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::http::contacts::{Added, kind_asked, linked, with_kind_message};
+use crate::http::exports::format_asked;
 use crate::http::merges::Merging;
 use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
 use crate::messages::{
-    AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL, SHOW_TOOL,
-    UNAFFILIATE_TOOL, UPDATE_TOOL,
+    AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, EXPORT_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL,
+    SHOW_TOOL, UNAFFILIATE_TOOL, UPDATE_TOOL,
 };
 use crate::shown;
 use crate::writing::lock_database_on_sqlite;
@@ -64,6 +65,7 @@ pub trait ContactsHolder: McpHolder {
 /// | `contacts_update` | `View` and `Update` | changes the contact `id`, made on its `version` |
 /// | `contacts_delete` | `View` and `Delete` | deletes the contact `id`, made on its `version` |
 /// | `contacts_merge` | `View` and `Merge` | merges the contact `from` into the contact `id` |
+/// | `contacts_export` | `View` and `Export` | exports the contact `id` as vCard or JSContact, in `format` |
 /// | `contacts_people` | `View` | lists the people of the organization `id` |
 /// | `contacts_affiliate` | `View` and `Update` | places the person `person` at the organization `id` |
 /// | `contacts_unaffiliate` | `View` and `Update` | removes the person `person` from the organization `id` |
@@ -96,19 +98,21 @@ enum Action {
     Update,
     Delete,
     Merge,
+    Export,
     People,
     Affiliate,
     Unaffiliate,
 }
 
 impl Action {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::List,
         Self::Show,
         Self::Create,
         Self::Update,
         Self::Delete,
         Self::Merge,
+        Self::Export,
         Self::People,
         Self::Affiliate,
         Self::Unaffiliate,
@@ -122,6 +126,7 @@ impl Action {
             Self::Update => "contacts_update",
             Self::Delete => "contacts_delete",
             Self::Merge => "contacts_merge",
+            Self::Export => "contacts_export",
             Self::People => "contacts_people",
             Self::Affiliate => "contacts_affiliate",
             Self::Unaffiliate => "contacts_unaffiliate",
@@ -136,6 +141,7 @@ impl Action {
             Self::Update => UPDATE_TOOL,
             Self::Delete => DELETE_TOOL,
             Self::Merge => MERGE_TOOL,
+            Self::Export => EXPORT_TOOL,
             Self::People => PEOPLE_TOOL,
             Self::Affiliate => AFFILIATE_TOOL,
             Self::Unaffiliate => UNAFFILIATE_TOOL,
@@ -150,13 +156,14 @@ impl Action {
             Self::Update | Self::Affiliate | Self::Unaffiliate => ContactAbility::Update,
             Self::Delete => ContactAbility::Delete,
             Self::Merge => ContactAbility::Merge,
+            Self::Export => ContactAbility::Export,
         }
     }
 
     /// A merge removes the contact that goes into the other.
     const fn effect(self) -> Effect {
         match self {
-            Self::List | Self::Show | Self::People => Effect::Reads,
+            Self::List | Self::Show | Self::Export | Self::People => Effect::Reads,
             Self::Create => Effect::Creates,
             Self::Update | Self::Affiliate => Effect::Updates,
             Self::Delete | Self::Merge | Self::Unaffiliate => Effect::Deletes,
@@ -185,6 +192,16 @@ impl Action {
             ),
             Self::Show => object([("id", id)], &["id"]),
             Self::People => object([("id", id), ("page", page)], &["id"]),
+            Self::Export => object(
+                [
+                    ("id", id),
+                    (
+                        "format",
+                        json!({ "type": "string", "enum": ["vcard", "jscontact"], "default": "vcard" }),
+                    ),
+                ],
+                &["id"],
+            ),
             Self::Create => contact_schema(Map::new()),
             Self::Update => contact_schema(Map::from_iter([("id".to_owned(), id), ("version".to_owned(), version)])),
             Self::Delete => object([("id", id), ("version", version)], &["id", "version"]),
@@ -286,6 +303,13 @@ impl Action {
                     crate::merge(Seen::new(from, merging.from_version), Seen::new(into, merging.version)).await;
                 let stale_field = |current: &Contact| if current.id == from { "from_version" } else { "version" };
                 answer(&told_as_input(merged, stale_field, "from")?)
+            }
+            Self::Export => {
+                let contact = Contact::query().find(key(input.clone()).await?).await?.or_abort(404)?;
+                let Formatting { format } = arguments(input).await?;
+                let format = format_asked(format.as_deref())?;
+                let sections = user.export_sections(contact.id).await?;
+                answer(&crate::export(contact, format, crate::ExportedBy::User, sections).await?)
             }
             Self::People => {
                 let organization = existing(input.clone()).await?;
@@ -453,6 +477,12 @@ struct Listing {
     kind: Option<String>,
     #[validate(min_value(1))]
     page: Option<u64>,
+}
+
+/// The format `contacts_export` reads.
+#[laravel::input]
+struct Formatting {
+    format: Option<String>,
 }
 
 /// The page `contacts_people` reads.

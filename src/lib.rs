@@ -45,6 +45,7 @@ mod country;
 mod email;
 mod error;
 mod events;
+mod export;
 mod folding;
 mod http;
 mod kind;
@@ -80,16 +81,18 @@ pub use events::{
     AffiliationChanged, ContactCreated, ContactDeleted, ContactUpdated, ContactsMerged, DeletingContact,
     DeletionRefused, MergeRefused, MergingContacts,
 };
+pub use export::{ContactExported, ExportFormat, ExportSection, Exported, ExportedBy, PEOPLE_EXPORTED, export};
 pub use http::PER_PAGE;
 pub use kind::ContactKind;
 pub use menu::{MenuItem, menu};
 pub use merging::merge;
 pub use messages::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN,
-    EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN,
-    MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES, ORGANIZATION_NAME_REQUIRED,
-    ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_AMBIGUOUS,
-    PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PHONE_NUMBER_WITHOUT_COUNTRY,
+    EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, EXPORT_FORMAT_UNKNOWN, EXPORT_TOO_LARGE,
+    KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
+    ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
+    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE,
+    PHONE_NUMBER_WITHOUT_COUNTRY,
 };
 pub use personal::PersonalText;
 pub use phone::PhoneNumber;
@@ -120,6 +123,7 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// | `DELETE` | `/contacts/{contact}` | `View` and `Delete` | to the list | `204` |
 /// | `GET` | `/contacts/{contact}/merges/create` | `View` and `Merge` | finding the contact to merge, by `search`, and both side by side with `from` | — |
 /// | `POST` | `/contacts/{contact}/merges` | `View` and `Merge` | to the merged contact's page | the contact after `from` went into it |
+/// | `GET` | `/contacts/{contact}/export` | `View` and `Export` | the file | the file: the contact with everything the address book holds about it and [`ContactsUser::export_sections`], as vCard (`format=vcard`, the default) or JSContact (`format=jscontact`, else `422`); see [`export`] |
 /// | `GET` | `/contacts/{contact}/people` | `View` | — | a page of an organization's people |
 /// | `PUT` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | the person's place at the organization |
 /// | `DELETE` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | `204` |
@@ -143,8 +147,8 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// });
 /// ```
 pub fn routes<U: ContactsUser>(route: &mut Router) {
-    use ContactAbility::{Create, Delete, Merge, Update, View};
-    use http::{Allows, contacts, merges, people};
+    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+    use http::{Allows, contacts, exports, merges, people};
 
     route
         .prefix("/contacts")
@@ -177,6 +181,9 @@ pub fn routes<U: ContactsUser>(route: &mut Router) {
             route
                 .post("/{contact}/merges", merges::store::<U>)
                 .middleware(Allows::<U>::to(Merge));
+            route
+                .get("/{contact}/export", exports::show::<U>)
+                .middleware(Allows::<U>::to(Export));
             route.get("/{contact}/people", people::index);
             route
                 .put("/{contact}/people/{person}", people::update)

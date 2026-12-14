@@ -3,9 +3,9 @@
 
 use laravel_rust_contacts::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, EMAIL_ADDRESS_LISTED_TWICE,
-    KIND_KEPT_WHILE_AFFILIATED, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES, ORGANIZATION_NAME_REQUIRED,
-    ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
-    PHONE_NUMBER_LISTED_TWICE, ParseError,
+    EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
+    ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PEOPLE_EXPORTED, PERSON_NAME_REQUIRED,
+    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE, ParseError,
 };
 
 #[test]
@@ -20,11 +20,12 @@ fn every_error_has_its_message_in_the_list() {
         ),
         (ParseError::PhoneNumberAmbiguous, "contacts_phone_number_ambiguous"),
         (ParseError::CountryCode, "contacts_country_code_unknown"),
+        (ParseError::ExportFormat, "contacts_export_format_unknown"),
     ] {
         assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
         assert_eq!(error.to_string(), error.message());
     }
-    assert_eq!(MESSAGES.len(), 27);
+    assert_eq!(MESSAGES.len(), 30);
 }
 
 #[test]
@@ -51,7 +52,10 @@ fn the_checks_of_a_change_have_their_messages_in_the_list() {
         ),
         (MERGED_WITH_ITSELF, "contacts_merged_with_itself"),
         (MERGED_WITH_ANOTHER_KIND, "contacts_merged_with_another_kind"),
+        (EXPORT_TOO_LARGE, "contacts_export_too_large"),
     ] {
         assert!(MESSAGES.contains(&(name, message)), "{name}");
     }
+    // The limit the message names is the one the export holds to.
+    assert!(EXPORT_TOO_LARGE.contains("10,000") && PEOPLE_EXPORTED == 10_000);
 }

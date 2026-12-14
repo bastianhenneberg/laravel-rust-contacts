@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use laravel::auth::Authenticatable;
 use serde::Serialize;
 
-use crate::{ContactId, MESSAGES};
+use crate::{ContactId, ExportSection, MESSAGES};
 
 /// What someone may do in the address book, as the application decides through [`ContactsUser::may`].
 ///
@@ -20,6 +20,7 @@ use crate::{ContactId, MESSAGES};
 /// | `Update` | changing a contact, placing a person at an organization and removing them |
 /// | `Delete` | deleting a contact |
 /// | `Merge` | merging a contact into another |
+/// | `Export` | exporting a contact as vCard or JSContact, such as for a request for access |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ContactAbility {
@@ -33,6 +34,8 @@ pub enum ContactAbility {
     Delete,
     /// Merging two contacts into one.
     Merge,
+    /// Exporting a contact with everything the address book holds about it.
+    Export,
 }
 
 /// The application's user, whom the address book asks what they may do, what to show beside a contact for them, and
@@ -49,6 +52,7 @@ pub enum ContactAbility {
 ///             ContactAbility::Update => &UPDATE_CONTACTS,
 ///             ContactAbility::Delete => &DELETE_CONTACTS,
 ///             ContactAbility::Merge => &MERGE_CONTACTS,
+///             ContactAbility::Export => &EXPORT_CONTACTS,
 ///             _ => return Ok(false),
 ///         };
 ///         self.has_permission(permission).await
@@ -77,6 +81,14 @@ pub trait ContactsUser: Authenticatable {
     ) -> impl Future<Output = laravel::Result<HashMap<ContactId, Vec<ContactLink>>>> + Send {
         let _ = contacts;
         std::future::ready(Ok(HashMap::new()))
+    }
+
+    /// What the application holds about `contact` beyond the address book, which an export carries for them, each
+    /// section as a note of its own: such as "Customer K-10023" with the customer's terms, in their language. Asked
+    /// only of someone who may export the contact; leave out what they may not see. None unless the application says.
+    fn export_sections(&self, contact: ContactId) -> impl Future<Output = laravel::Result<Vec<ExportSection>>> + Send {
+        let _ = contact;
+        std::future::ready(Ok(Vec::new()))
     }
 
     /// A message of the address book in their language, one of [`MESSAGES`]: translate it by its name, or keep it in

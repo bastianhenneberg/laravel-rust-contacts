@@ -17,6 +17,12 @@ laravel_rust_support::messages! {
         Enter it with + and its country code, such as +49.";
     /// The error for text that isn't a country code of ISO 3166-1.
     COUNTRY_CODE_UNKNOWN = "Enter a two-letter country code of ISO 3166-1, such as DE.";
+    /// The error under `format` for an export in a format that is neither vCard nor JSContact.
+    EXPORT_FORMAT_UNKNOWN = "Choose vCard (`vcard`) or JSContact (`jscontact`).";
+    /// The error under `id` for an export of an organization with more people than
+    /// [`PEOPLE_EXPORTED`](crate::PEOPLE_EXPORTED).
+    EXPORT_TOO_LARGE = "This organization has more than 10,000 people, more than one export holds. Export its people \
+        one by one.";
     /// The error under `given_name` for a person with neither a given nor a family name nor an email address.
     PERSON_NAME_REQUIRED = "Enter a given name, a family name or an email address.";
     /// The error under `name` for a person written with an organization's name.
@@ -64,6 +70,9 @@ laravel_rust_support::messages! {
     /// What the MCP tool `contacts_affiliate` does.
     AFFILIATE_TOOL = "Places the person `person` at the organization `id`, with a function and a place among its \
         people, or changes their place there.";
+    /// What the MCP tool `contacts_export` does.
+    EXPORT_TOOL = "Exports a contact with everything the address book holds about it, for a request for access or to \
+        take it elsewhere: as vCard 4.0 (`vcard`, the default) or as JSContact (`jscontact`). The export is noted.";
     /// What the MCP tool `contacts_unaffiliate` does.
     UNAFFILIATE_TOOL = "Removes the person `person` from the organization `id`.";
 }

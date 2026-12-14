@@ -4,7 +4,15 @@ import { type ReactNode, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { type ContactsAddress, type PageProps } from '@/wayfinder/pages';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { type ContactsAddress, type ContactsExports, type PageProps } from '@/wayfinder/pages';
 
 import { ConfirmDialog, countryName, PageHeader, Section, StaleNotice } from '../../../vendor/contacts/frame';
 import { useTranslation } from '../../../vendor/contacts/i18n';
@@ -16,6 +24,7 @@ export default function Show({
     edit,
     destroy,
     merge,
+    export: exports,
     index,
 }: PageProps<'vendor/contacts/Show'>) {
     const { t, locale } = useTranslation();
@@ -47,6 +56,7 @@ export default function Show({
                                 <Link href={merge}>{t('contacts.show.merge')}</Link>
                             </Button>
                         )}
+                        {exports && <ExportButton exports={exports} />}
                         {destroy && (
                             <DeleteButton action={destroy} name={contact.display_name} version={contact.version} />
                         )}
@@ -55,6 +65,13 @@ export default function Show({
             />
 
             <StaleNotice message={errors.version} reload={page.url} />
+
+            {(errors.id ?? errors.format) && (
+                <Alert variant="destructive">
+                    <AlertTitle>{t('contacts.export.refused')}</AlertTitle>
+                    <AlertDescription>{errors.id ?? errors.format}</AlertDescription>
+                </Alert>
+            )}
 
             {possible_duplicates.length > 0 && (
                 <Alert>
@@ -227,6 +244,43 @@ function DeleteButton({ action, name, version }: { action: string; name: string;
                 onCancel={() => setOpen(false)}
                 onConfirm={() => form.delete(action, { onFinish: () => setOpen(false) })}
             />
+        </>
+    );
+}
+
+/**
+ * The contact as a file, in the format the reader picks. A plain link: the browser saves what the server names an
+ * attachment, and nothing of the contact lands in its cache.
+ */
+function ExportButton({ exports }: { exports: ContactsExports }) {
+    const { t } = useTranslation();
+    const [open, setOpen] = useState(false);
+
+    return (
+        <>
+            <Button variant="outline" onClick={() => setOpen(true)}>
+                {t('contacts.show.export')}
+            </Button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{t('contacts.export.title')}</DialogTitle>
+                        <DialogDescription>{t('contacts.export.description')}</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" asChild>
+                            <a href={exports.jscontact} onClick={() => setOpen(false)}>
+                                {t('contacts.export.jscontact')}
+                            </a>
+                        </Button>
+                        <Button asChild>
+                            <a href={exports.vcard} onClick={() => setOpen(false)}>
+                                {t('contacts.export.vcard')}
+                            </a>
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

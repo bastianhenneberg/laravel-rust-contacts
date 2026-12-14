@@ -261,7 +261,7 @@ pub(crate) mod pages {
     use crate::country::ASSIGNED;
     use crate::settings::Settings;
     use crate::shown::{Fields, Shown, names_of};
-    use crate::{ContactAbility, Shared};
+    use crate::{ContactAbility, ExportFormat, Shared};
     use laravel::inertia::Page;
 
     /// A contact in the list, with the page it leads to.
@@ -376,7 +376,29 @@ pub(crate) mod pages {
         destroy: Option<String>,
         /// Merging another contact into it, for someone who may.
         merge: Option<String>,
+        /// Its export in each format, for someone who may.
+        export: Option<Exports>,
         index: String,
+    }
+
+    /// Where a contact's export is, in each format.
+    #[derive(Debug, Serialize, ts_rs::TS)]
+    #[ts(rename = "ContactsExports")]
+    struct Exports {
+        /// As vCard 4.0.
+        vcard: String,
+        /// As JSContact.
+        jscontact: String,
+    }
+
+    impl Exports {
+        fn of<U: ContactsUser>(id: ContactId) -> laravel::Result<Self> {
+            let export = route!(crate::http::exports::show::<U>, id)?;
+            Ok(Self {
+                vcard: format!("{export}?format={}", ExportFormat::VCard),
+                jscontact: format!("{export}?format={}", ExportFormat::JsContact),
+            })
+        }
     }
 
     pub(super) async fn show_page<U: ContactsUser>(
@@ -386,10 +408,11 @@ pub(crate) mod pages {
     ) -> laravel::Result<Page> {
         let id = contact.id;
         let may = |ability| user.may(ability);
-        let (may_update, may_delete, may_merge) = (
+        let (may_update, may_delete, may_merge, may_export) = (
             may(ContactAbility::Update).await?,
             may(ContactAbility::Delete).await?,
             may(ContactAbility::Merge).await?,
+            may(ContactAbility::Export).await?,
         );
         let merge_with = |from: Option<ContactId>| -> laravel::Result<Option<String>> {
             if !may_merge {
@@ -431,6 +454,7 @@ pub(crate) mod pages {
                 None
             },
             merge: merge_with(None)?,
+            export: if may_export { Some(Exports::of::<U>(id)?) } else { None },
             index: route!(index::<U>)?,
         };
         Ok(page.render())

@@ -111,6 +111,25 @@ gespeicherte `delivery_address_id` zeigte nach dem nächsten ins Leere.
 
 Kontakte nur über diese Funktionen schreiben: Sie pflegen die Spalten, aus denen Suche und Reihenfolge lesen.
 
+### Exportieren
+
+`export(contact, format, by, sections)` schreibt alles, was das Adressbuch über einen Kontakt weiß, in eine Datei, für
+eine Auskunft (DSGVO Art. 15) oder die Mitnahme der Daten (Art. 20): Namen, E-Mail-Adressen, Telefonnummern und
+Anschriften mit ihrer Art und in ihrer Reihenfolge, die Notiz, bei einer Person ihre Unternehmen mit der Funktion
+dort, bei einem Unternehmen seine Personen, und die UIDs der in ihn zusammengeführten Kontakte. `ExportFormat::VCard`
+schreibt vCard 4.0 (RFC 6350, mit den Anschriftsarten aus RFC 9554 und dem Ländercode aus RFC 8605),
+`ExportFormat::JsContact` schreibt JSContact (RFC 9553), beide so abgebildet, wie RFC 9555 das eine ins andere
+übersetzt; die beiden sagen also dasselbe. Der Export eines Unternehmens hält höchstens `PEOPLE_EXPORTED` (10.000)
+Personen: Eines mit mehr wird abgelehnt, `422` mit `contacts_export_too_large` unter `id`.
+
+Was die Anwendung über den Kontakt jenseits des Adressbuchs weiß, kommt aus `ContactsUser::export_sections`, jeder
+`ExportSection::new(title, lines)` eine eigene Notiz in der Datei, etwa „Kunde K-10023“ mit den Konditionen des
+Kunden. Gefragt wird mit dem Benutzer, der exportiert, sie hält also nur, was er sehen darf; Vorgabe: keine.
+
+Bevor der Export hinausgeht, kommt `ContactExported` mit dem Kontakt, dem Format und dem, der exportiert hat,
+`ExportedBy::User` oder `ExportedBy::Console`: Dort schreibt die Anwendung ins Audit-Protokoll. Ein Listener, der
+scheitert, hält den Export an; so geht kein Export hinaus, den das Protokoll nicht kennt.
+
 ## Wer was darf
 
 Das Paket kennt keine Rollen. Es fragt den Benutzertyp der Anwendung, der `ContactsUser` umsetzt, bei jeder Anfrage,
@@ -125,6 +144,7 @@ impl ContactsUser for User {
             ContactAbility::Update => &UPDATE_CONTACTS,
             ContactAbility::Delete => &DELETE_CONTACTS,
             ContactAbility::Merge => &MERGE_CONTACTS,
+            ContactAbility::Export => &EXPORT_CONTACTS,
             _ => return Ok(false),
         };
         self.has_permission(permission).await
@@ -133,13 +153,15 @@ impl ContactsUser for User {
 ```
 
 Mit laravel-rust-permissions beantwortet das eine Gruppe `contacts` mit `contacts.view`, `contacts.create`,
-`contacts.update`, `contacts.delete` und `contacts.merge`. Wer `View` darf, sieht alle Kontakte, und jede Route
+`contacts.update`, `contacts.delete`, `contacts.merge` und `contacts.export`. Wer `View` darf, sieht alle Kontakte, und jede Route
 verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu, eine Rolle, die Kontakte ändern
-darf, braucht also auch `contacts.view`. Zwei weitere Methoden haben eine Vorgabe:
+darf, braucht also auch `contacts.view`. Drei weitere Methoden haben eine Vorgabe:
 
 - `links(&ids)`: was die Anwendung neben jedem Kontakt zeigt, etwa „Kunde K-10023“ mit dem Weg zum Kunden, als
   `ContactLink::new(label, href)`. Einmal für eine ganze Seite gefragt, also mit einer Abfrage je Art von Link
   antworten; sie hängt davon ab, wer fragt, also einen Link nur dem zeigen, der ihm folgen darf. Vorgabe: keine.
+- `export_sections(contact)`: was die Anwendung über einen Kontakt für seinen Export weiß, als `ExportSection`s (siehe
+  [Exportieren](#exportieren)). Vorgabe: keine.
 - `translate(message)`: eine `ContactsMessage` aus `MESSAGES`, nach ihrem `name`, in der Sprache des Benutzers;
   Vorgabe Englisch. Validierungsfehler übersetzt die Anwendung unter denselben Namen, wie ihre eigenen.
 
@@ -161,6 +183,7 @@ routing.web(|route| {
 | `PUT` | `/contacts/{contact}` | `View`, `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |
 | `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; der Body nennt die `version` |
 | `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
+| `GET` | `/contacts/{contact}/export` | `View`, `Export` | der Kontakt als Datei: vCard (`format=vcard`, die Vorgabe) oder JSContact (`format=jscontact`, sonst `422`), benannt `contact-{id}.vcf` oder `.json`, mit `Cache-Control: no-store` |
 | `GET` | `/contacts/{contact}/people` | `View` | die Personen eines Unternehmens, 25 je Seite; keine bei einer Person |
 | `PUT` | `/contacts/{contact}/people/{person}` | `View`, `Update` | der Platz der Person im Unternehmen, aus einer `WrittenAffiliation` |
 | `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
@@ -205,6 +228,7 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 | `contacts_update` | `View`, `Update` | `id`, `version` und ein `WrittenContact` | der geänderte Kontakt |
 | `contacts_delete` | `View`, `Delete` | `id`, `version` | `deleted` |
 | `contacts_merge` | `View`, `Merge` | `id`, `version`, `from`, `from_version` | der Kontakt, nachdem `from` in ihn ging |
+| `contacts_export` | `View`, `Export` | `id`, `format` (`vcard` oder `jscontact`) | `format`, `file_name` und `content` des Exports |
 | `contacts_people` | `View` | `id`, `page` | die Personen eines Unternehmens, seitenweise wie bei `contacts_list` |
 | `contacts_affiliate` | `View`, `Update` | `id` (das Unternehmen), `person`, `function`, `position` | der Platz der Person |
 | `contacts_unaffiliate` | `View`, `Update` | `id` (das Unternehmen), `person` | `removed` |
@@ -215,7 +239,7 @@ dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente lie
 `contacts_show` folgt dem Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung
 auf einer älteren Version antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter
 `version` (oder `from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er
-jetzt ist, liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die drei lesenden Werkzeuge. Die
+jetzt ist, liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die vier lesenden Werkzeuge. Die
 Beschreibungen der Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
 `ContactsUser::translate` gibt sie in der Sprache der Person. Lassen Sie `:per_page` in einer Übersetzung stehen: Das
 Werkzeug setzt ein, wie viele Einträge eine Seite hat.
@@ -231,7 +255,7 @@ bewahren Sie es nicht länger auf, als Sie es brauchen.
 ## Seiten
 
 Mit dem Feature `ui` bekommt ein Browser von denselben Routen Seiten, mit Inertia gerendert, und ein Client, der JSON
-verlangt, weiter JSON: die Liste mit ihrer Suche, einen Kontakt mit seinen möglichen Dubletten, die Formulare zum
+verlangt, weiter JSON: die Liste mit ihrer Suche, einen Kontakt mit seinen möglichen Dubletten und seinem Export, die Formulare zum
 Anlegen und Ändern und das Zusammenführen, das beide Kontakte nebeneinander zeigt und was aus ihnen wird, bevor etwas
 zusammengeführt ist. Drei Routen zeigen nur Formulare und kommen mit dem Feature:
 
@@ -280,9 +304,11 @@ allein gibt den Typen `ts_rs::TS`.
 | `contacts:enable`, `contacts:disable` | Schaltet die Routen ein oder aus |
 | `contacts:delete {id}` | Löscht einen Kontakt, nachdem er ihn genannt und gefragt hat; `--force` ohne Frage |
 | `contacts:merge {from} {into}` | Führt `from` in `into` zusammen, nachdem er beide genannt und gefragt hat; `--force` ohne Frage |
+| `contacts:export {id}` | Schreibt den Export des Kontakts auf die Standardausgabe, als vCard oder mit `--format jscontact` |
 
 Sie handeln als Betreiber, über dieselben Funktionen wie die Routen: Die Listener der Anwendung erfahren von jeder
-Änderung und können sie ablehnen, was der Befehl sagt.
+Änderung und können sie ablehnen, was der Befehl sagt. `ContactExported` nennt die Konsole als den, der exportiert hat
+(`ExportedBy::Console`), und der Export hält keine Abschnitte der Anwendung, da es keinen Benutzer zu fragen gibt.
 
 ## Der Schalter
 

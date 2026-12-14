@@ -60,8 +60,9 @@ unicode-normalization = "0.1.26"
 # The MCP server of the Laravel for Rust packages (MIT, our own), so the address book's tools join an application's
 # rather than speaking MCP themselves. Only with the `mcp` feature.
 laravel-rust-mcp-access = { version = "0.9.1", optional = true }
-# The tools' arguments and answers as JSON (MIT/Apache-2.0, comes with the framework and with mcp-access).
-serde_json = { version = "1", optional = true }
+# JSON (MIT/Apache-2.0, comes with the framework): a contact exported as JSContact, and the MCP tools' arguments and
+# answers.
+serde_json = "1"
 # ts-rs (MIT), as laravel-rust-audit, laravel-rust-permissions and the application's own page types: the types the
 # pages show, in TypeScript. Only with the `typescript` feature.
 ts-rs = { version = "12", optional = true }
@@ -71,7 +72,7 @@ laravel-rust-wayfinder = { version = "0.3.5", optional = true }
 
 [features]
 # The address book's tools for MCP clients, on laravel-rust-mcp-access.
-mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
+mcp = ["dep:laravel-rust-mcp-access"]
 # The address book's pages, rendered with Inertia, and `laravel contacts:ui`. Without it the same routes answer JSON.
 ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
 # `ts_rs::TS` for the types the pages show, with a `Contacts` prefix (`ContactsListed`, `ContactsShown`, …).
@@ -87,8 +88,6 @@ laravel-rust = { version = "0.3.0", default-features = false, features = [
 ] }
 # Runs the framework's validation, which is async, in a test (MIT, comes with the framework).
 tokio = { version = "1", features = ["macros", "rt"] }
-# How the values are written as JSON (MIT/Apache-2.0, comes with the framework).
-serde_json = "1"
 # The tokens the MCP tests sign in with, as an application issues them (MIT, our own).
 laravel-rust-api-tokens = "0.6"
 
