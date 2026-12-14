@@ -21,9 +21,11 @@ nicht speichern, und zwei Schreibweisen desselben Werts sind ein Wert:
 | `PhoneNumber` | E.164, Metadaten von libphonenumber | `040 123456` und `+49 (0) 40 123456` sind in Deutschland beide `+4940123456` |
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` ist `DE`; `XX` und `XK` werden abgelehnt |
 
-`EmailAddress` nimmt an, was die Framework-Regel `email` annimmt; Leerzeichen davor und danach zählen nicht. Ein Text,
-der sich nicht einlesen lässt, antwortet mit einem `ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen,
-über den eine Anwendung sie übersetzt.
+`EmailAddress` schreibt ein Domain-Label nur dann in Unicode, wenn es bei den Schriften bleibt, die UTS #39 „highly
+restrictive“ nennt; jedes andere, etwa `pаypal` mit kyrillischem `а`, bleibt in ASCII, wie Browser es zeigen. Es nimmt
+an, was die Framework-Regel `email` annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht
+einlesen lässt, antwortet mit einem `ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen, über den eine
+Anwendung sie übersetzt.
 
 ## Entwickeln
 

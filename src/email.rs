@@ -2,7 +2,8 @@ use std::fmt;
 use std::str::FromStr;
 
 use icu_properties::CodePointMapData;
-use icu_properties::props::GeneralCategory;
+use icu_properties::props::{GeneralCategory, Script};
+use idna::uts46::{AsciiDenyList, Hyphens, Uts46};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::ParseError;
@@ -12,6 +13,11 @@ use crate::ParseError;
 /// The local part before the `@` stays as it was entered: RFC 5321 leaves its case to the receiving server, and
 /// RFC 6531 allows letters beyond ASCII in it. The domain is checked and mapped as UTS #46 and IDNA 2008 define, so
 /// `Taylor@Bücher.DE` and `Taylor@xn--bcher-kva.de` are the same address, written as `Taylor@bücher.de`.
+///
+/// A domain label is written in Unicode only when its letters keep to the scripts UTS #39 calls highly restrictive:
+/// one script, or Latin with the scripts written together in Japanese, Chinese or Korean. Any other label stays in
+/// its ASCII form, as browsers show it, so `pаypal.com` with a Cyrillic `а` is written `xn--pypal-4ve.com` and
+/// can't pass for `paypal.com`.
 ///
 /// ```
 /// use laravel_rust_contacts::EmailAddress;
@@ -54,10 +60,15 @@ impl EmailAddress {
         if ascii_domain.ends_with('.') || local.len() + 1 + ascii_domain.len() > 254 {
             return Err(ParseError::EmailAddress);
         }
-        let (unicode_domain, _) = idna::domain_to_unicode(&ascii_domain);
+        let (shown_domain, _) = Uts46::new().to_user_interface(
+            ascii_domain.as_bytes(),
+            AsciiDenyList::STD3,
+            Hyphens::Allow,
+            |label, _, _| keeps_to_restrictive_scripts(label),
+        );
 
         Ok(Self {
-            address: format!("{local}@{unicode_domain}"),
+            address: format!("{local}@{shown_domain}"),
             ascii: format!("{local}@{ascii_domain}"),
         })
     }
@@ -80,6 +91,30 @@ impl EmailAddress {
     pub fn to_lowercase(&self) -> String {
         self.address.to_lowercase()
     }
+}
+
+/// The sets of scripts that UTS #39 (section 5.2, "Highly Restrictive") lets a label mix, besides Latin alone.
+const MIXABLE_SCRIPTS: [&[Script]; 3] = [
+    &[Script::Latin, Script::Han, Script::Hiragana, Script::Katakana],
+    &[Script::Latin, Script::Han, Script::Bopomofo],
+    &[Script::Latin, Script::Han, Script::Hangul],
+];
+
+/// Whether a domain label keeps to one script, or to one of the [`MIXABLE_SCRIPTS`]. Digits, hyphens and marks
+/// (the scripts Common and Inherited) go with any script.
+fn keeps_to_restrictive_scripts(label: &[char]) -> bool {
+    let script_of = CodePointMapData::<Script>::new();
+    let mut scripts: Vec<Script> = label
+        .iter()
+        .map(|&character| script_of.get(character))
+        .filter(|script| *script != Script::Common && *script != Script::Inherited)
+        .collect();
+    scripts.sort_unstable();
+    scripts.dedup();
+    scripts.len() <= 1
+        || MIXABLE_SCRIPTS
+            .iter()
+            .any(|mixable| scripts.iter().all(|script| mixable.contains(script)))
 }
 
 /// Whether a character can't be seen or changes how the text around it is shown: a control character (Unicode's
@@ -170,6 +205,41 @@ mod tests {
         assert_eq!(parse("info@straße.de").as_str(), "info@straße.de");
         assert_eq!(parse("info@straße.de").as_ascii(), "info@xn--strae-oqa.de");
         assert_eq!(parse("info@ＥＸＡＭＰＬＥ.com").as_str(), "info@example.com");
+    }
+
+    #[test]
+    fn a_label_mixing_scripts_stays_in_ascii() {
+        for (text, shown) in [
+            ("p\u{430}ypal@\u{430}pple.com", "p\u{430}ypal@xn--pple-43d.com"),
+            ("a@xn--pple-43d.com", "a@xn--pple-43d.com"),
+            ("a@p\u{430}ypal.com", "a@xn--pypal-4ve.com"),
+            ("a@\u{3b1}lpha.com", "a@xn--lpha-zld.com"),
+        ] {
+            let address = parse(text);
+            assert_eq!(address.as_str(), shown, "{text:?}");
+            assert_eq!(address.to_string(), shown, "{text:?}");
+            assert_eq!(
+                serde_json::to_string(&address).unwrap(),
+                format!("\"{shown}\""),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_label_in_one_script_or_a_mix_uts_39_allows_is_shown_in_unicode() {
+        for text in [
+            "info@bücher.de",
+            "info@пример.рф",
+            "info@例え.テスト",
+            "info@日本語ドメイン.jp",
+            "info@한국어도메인.kr",
+            "info@中文域名.cn",
+            "info@bücher-2024.de",
+            "info@bücher.пример.рф",
+        ] {
+            assert_eq!(parse(text).as_str(), text, "{text:?}");
+        }
     }
 
     #[test]
