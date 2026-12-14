@@ -1,0 +1,594 @@
+//! The address book's tools for MCP clients, on laravel-rust-mcp-access: what the routes do, through the same
+//! functions, for the same people.
+//!
+//! Each tool first asks the application whether the token's holder may view contacts and do what the tool does, as
+//! every route does, and answers "you may not do that" to anyone who may not, before it reads its arguments. A tool
+//! that names a contact by `id` then answers "not found" for a key without a contact, and only then reads the rest of
+//! its arguments. A change made on an old version, or one the application refuses, answers as input that doesn't pass:
+//! the message under `version` (or `from_version`), or the application's reason under `id` (or `from`). The client
+//! reads the contact as it is now with `contacts_show`.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::pagination::Paginator;
+use laravel::prelude::*;
+use laravel::validation::InvalidInput;
+use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::http::contacts::{Added, kind_asked, linked};
+use crate::http::merges::Merging;
+use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
+use crate::messages::{
+    AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL, SHOW_TOOL,
+    UNAFFILIATE_TOOL, UPDATE_TOOL,
+};
+use crate::{
+    Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, MergeRefused, Seen, Stale,
+    WrittenAffiliation, WrittenContact,
+};
+
+/// A holder of MCP tokens who may be someone the address book asks: the application's user behind a token.
+///
+/// ```ignore
+/// use laravel_rust_contacts::mcp::ContactsHolder;
+///
+/// impl ContactsHolder for User {
+///     type User = User;
+///
+///     fn contacts_user(&self) -> Option<&User> {
+///         Some(self)
+///     }
+/// }
+/// ```
+pub trait ContactsHolder: McpHolder {
+    /// The application's user, whom the address book asks what they may do.
+    type User: ContactsUser;
+
+    /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
+    /// answer "you may not do that".
+    fn contacts_user(&self) -> Option<&Self::User>;
+}
+
+/// The address book's tools in `area` of the application, one for each route:
+///
+/// | Tool | Ability | Does |
+/// |---|---|---|
+/// | `contacts_list` | `View` | lists contacts found by `q`, of `kind`, a `page` of [`PER_PAGE`] at a time |
+/// | `contacts_show` | `View` | shows the contact `id` with its links; a merged key shows the contact it went into |
+/// | `contacts_create` | `View` and `Create` | adds a contact and names its possible duplicates |
+/// | `contacts_update` | `View` and `Update` | changes the contact `id`, made on its `version` |
+/// | `contacts_delete` | `View` and `Delete` | deletes the contact `id`, made on its `version` |
+/// | `contacts_merge` | `View` and `Merge` | merges the contact `from` into the contact `id` |
+/// | `contacts_people` | `View` | lists the people of the organization `id` |
+/// | `contacts_affiliate` | `View` and `Update` | places the person `person` at the organization `id` |
+/// | `contacts_unaffiliate` | `View` and `Update` | removes the person `person` from the organization `id` |
+///
+/// They are there while the address book is [switched on](crate::address_book). Their descriptions come in the
+/// holder's language through [`ContactsUser::translate`], by their names in [`MESSAGES`](crate::MESSAGES).
+///
+/// ```ignore
+/// let tools = laravel_rust_contacts::mcp::tools::<User>(Area::Contacts);
+/// ```
+#[must_use]
+pub fn tools<H: ContactsHolder>(area: H::Area) -> Vec<Arc<dyn Tool<H>>> {
+    Action::ALL
+        .into_iter()
+        .map(|action| {
+            Arc::new(ContactsTool::<H> {
+                action,
+                area,
+                holder: PhantomData,
+            }) as Arc<dyn Tool<H>>
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    List,
+    Show,
+    Create,
+    Update,
+    Delete,
+    Merge,
+    People,
+    Affiliate,
+    Unaffiliate,
+}
+
+impl Action {
+    const ALL: [Self; 9] = [
+        Self::List,
+        Self::Show,
+        Self::Create,
+        Self::Update,
+        Self::Delete,
+        Self::Merge,
+        Self::People,
+        Self::Affiliate,
+        Self::Unaffiliate,
+    ];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::List => "contacts_list",
+            Self::Show => "contacts_show",
+            Self::Create => "contacts_create",
+            Self::Update => "contacts_update",
+            Self::Delete => "contacts_delete",
+            Self::Merge => "contacts_merge",
+            Self::People => "contacts_people",
+            Self::Affiliate => "contacts_affiliate",
+            Self::Unaffiliate => "contacts_unaffiliate",
+        }
+    }
+
+    const fn description(self) -> &'static str {
+        match self {
+            Self::List => LIST_TOOL,
+            Self::Show => SHOW_TOOL,
+            Self::Create => CREATE_TOOL,
+            Self::Update => UPDATE_TOOL,
+            Self::Delete => DELETE_TOOL,
+            Self::Merge => MERGE_TOOL,
+            Self::People => PEOPLE_TOOL,
+            Self::Affiliate => AFFILIATE_TOOL,
+            Self::Unaffiliate => UNAFFILIATE_TOOL,
+        }
+    }
+
+    /// What the holder may do besides viewing contacts, as the matching route asks.
+    const fn ability(self) -> ContactAbility {
+        match self {
+            Self::List | Self::Show | Self::People => ContactAbility::View,
+            Self::Create => ContactAbility::Create,
+            Self::Update | Self::Affiliate | Self::Unaffiliate => ContactAbility::Update,
+            Self::Delete => ContactAbility::Delete,
+            Self::Merge => ContactAbility::Merge,
+        }
+    }
+
+    /// A merge removes the contact that goes into the other.
+    const fn effect(self) -> Effect {
+        match self {
+            Self::List | Self::Show | Self::People => Effect::Reads,
+            Self::Create => Effect::Creates,
+            Self::Update | Self::Affiliate => Effect::Updates,
+            Self::Delete | Self::Merge | Self::Unaffiliate => Effect::Deletes,
+        }
+    }
+
+    fn schema(self) -> Value {
+        let id = json!({ "type": "integer", "minimum": 1, "description": "the contact's key" });
+        let version = json!({ "type": "integer", "description": "the contact's `version` as it was read" });
+        let page = json!({ "type": "integer", "minimum": 1 });
+        let person = json!({ "type": "integer", "minimum": 1, "description": "the person's key" });
+        match self {
+            Self::List => json!({
+                "type": "object",
+                "properties": {
+                    "q": {
+                        "type": "string",
+                        "description": "words to find in a name, an email address or a phone number",
+                    },
+                    "kind": { "type": "string", "enum": ["individual", "org"] },
+                    "page": page,
+                },
+            }),
+            Self::Show => object([("id", id)], &["id"]),
+            Self::People => object([("id", id), ("page", page)], &["id"]),
+            Self::Create => contact_schema(Map::new()),
+            Self::Update => contact_schema(Map::from_iter([("id".to_owned(), id), ("version".to_owned(), version)])),
+            Self::Delete => object([("id", id), ("version", version)], &["id", "version"]),
+            Self::Merge => object(
+                [
+                    ("id", id),
+                    ("version", version),
+                    (
+                        "from",
+                        json!({ "type": "integer", "minimum": 1, "description": "the key of the contact that goes" }),
+                    ),
+                    (
+                        "from_version",
+                        json!({ "type": "integer", "description": "the `version` of the contact that goes" }),
+                    ),
+                ],
+                &["id", "version", "from", "from_version"],
+            ),
+            Self::Affiliate => object(
+                [
+                    ("id", id),
+                    ("person", person),
+                    ("function", json!({ "type": ["string", "null"], "maxLength": 120 })),
+                    (
+                        "position",
+                        json!({
+                            "type": ["integer", "null"],
+                            "minimum": 0,
+                            "description": "the person's place among the organization's people, from 0",
+                        }),
+                    ),
+                ],
+                &["id", "person"],
+            ),
+            Self::Unaffiliate => object([("id", id), ("person", person)], &["id", "person"]),
+        }
+    }
+
+    /// Asks for the rights first, then finds the contact `id` names, then reads the other arguments, then does what
+    /// the route does.
+    async fn run<H: ContactsHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
+        let user = holder.contacts_user().or_abort(403)?;
+        allowed(user, self.ability()).await?;
+        match self {
+            Self::List => {
+                let listing: Listing = arguments(input).await?;
+                let mut searched = crate::search(listing.q.as_deref().unwrap_or_default());
+                if let Some(kind) = kind_asked(listing.kind.as_deref())? {
+                    searched = searched.kind(kind);
+                }
+                let found = searched.page(listing.page.unwrap_or(1)).paginate(PER_PAGE).await?;
+                let ids: Vec<ContactId> = found.items().iter().map(|contact| contact.id).collect();
+                let mut links = user.links(&ids).await?;
+                answer(&Listed::of(found.map(|contact| linked(contact, &mut links))))
+            }
+            Self::Show => {
+                let Key { id } = arguments(input).await?;
+                let contact = crate::find(ContactId::new(id.unwrap_or_default()))
+                    .await?
+                    .or_abort(404)?;
+                let mut links = user.links(&[contact.id]).await?;
+                answer(&linked(contact, &mut links))
+            }
+            Self::Create => {
+                let written: WrittenContact = arguments(input).await?;
+                answer(&Added::from(crate::create(written).await?))
+            }
+            Self::Update => {
+                let id = existing(input.clone()).await?;
+                let (version, written) =
+                    version_and_contact(arguments(input.clone()).await, arguments(input).await).await?;
+                let changed = crate::update(Seen::new(id, version), written).await;
+                answer(&told_as_input(changed, |_| "version", "id")?)
+            }
+            Self::Delete => {
+                let id = existing(input.clone()).await?;
+                let SeenVersion { version } = arguments(input).await?;
+                told_as_input(crate::delete(Seen::new(id, version)).await, |_| "version", "id")?;
+                answer(&json!({ "deleted": id }))
+            }
+            Self::Merge => {
+                let into = existing(input.clone()).await?;
+                let merging: Merging = arguments(input).await?;
+                let from = ContactId::new(merging.from);
+                let merged =
+                    crate::merge(Seen::new(from, merging.from_version), Seen::new(into, merging.version)).await;
+                let stale_field = |current: &Contact| if current.id == from { "from_version" } else { "version" };
+                answer(&told_as_input(merged, stale_field, "from")?)
+            }
+            Self::People => {
+                let organization = existing(input.clone()).await?;
+                let paging: Paging = arguments(input).await?;
+                let people = crate::people_at(organization)
+                    .page(paging.page.unwrap_or(1))
+                    .paginate(PER_PAGE)
+                    .await?;
+                answer(&Listed::of(people))
+            }
+            Self::Affiliate => {
+                let organization = existing(input.clone()).await?;
+                let person = existing_person(input.clone()).await?;
+                let written: WrittenAffiliation = arguments(input).await?;
+                answer(&crate::affiliate(person, organization, written).await?)
+            }
+            Self::Unaffiliate => {
+                let organization = existing(input.clone()).await?;
+                let person = existing_person(input).await?;
+                crate::unaffiliate(person, organization).await?;
+                answer(&json!({ "removed": { "person": person, "organization": organization } }))
+            }
+        }
+    }
+}
+
+struct ContactsTool<H: McpHolder> {
+    action: Action,
+    area: H::Area,
+    holder: PhantomData<fn() -> H>,
+}
+
+impl<H: ContactsHolder> Tool<H> for ContactsTool<H> {
+    fn name(&self) -> &'static str {
+        self.action.name()
+    }
+
+    fn area(&self) -> H::Area {
+        self.area
+    }
+
+    fn effect(&self) -> Effect {
+        self.action.effect()
+    }
+
+    fn description(&self, user: &H) -> String {
+        let message = ContactsMessage::of(self.action.description());
+        match user.contacts_user() {
+            Some(contacts_user) => contacts_user.translate(message),
+            None => message.english.to_owned(),
+        }
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        match self.action.schema() {
+            Value::Object(schema) => schema,
+            _ => Map::new(),
+        }
+    }
+
+    fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(self.action.run(user, arguments))
+    }
+
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        Box::pin(laravel::feature::active(crate::address_book))
+    }
+}
+
+/// `403` unless `user` may view contacts and do `ability`, as the routes ask.
+async fn allowed<U: ContactsUser>(user: &U, ability: ContactAbility) -> laravel::Result<()> {
+    let may = user.may(ContactAbility::View).await? && (ability == ContactAbility::View || user.may(ability).await?);
+    laravel::abort_unless(may, 403)
+}
+
+/// The contact `id` names, or `404` when there is none: a merged key isn't followed, so that nothing changes a contact
+/// the client didn't mean.
+async fn existing(input: Value) -> laravel::Result<ContactId> {
+    let Key { id } = arguments(input).await?;
+    found(id.unwrap_or_default()).await
+}
+
+/// The contact `person` names, or `404` when there is none.
+async fn existing_person(input: Value) -> laravel::Result<ContactId> {
+    let PersonKey { person } = arguments(input).await?;
+    found(person.unwrap_or_default()).await
+}
+
+async fn found(id: i64) -> laravel::Result<ContactId> {
+    let contact = Contact::query().find(ContactId::new(id)).await?.or_abort(404)?;
+    Ok(contact.id)
+}
+
+/// `done`, or, for a change made on an old version, the message under the field `stale_field` names for the contact as
+/// it is now, and for a change the application refused, its reason under `refused_field`: a client reads both as it
+/// reads input that doesn't pass, which MCP answers with its messages, unlike a conflict.
+fn told_as_input<T>(
+    done: laravel::Result<T>,
+    stale_field: impl Fn(&Contact) -> &'static str,
+    refused_field: &'static str,
+) -> laravel::Result<T> {
+    let Err(error) = done else {
+        return done;
+    };
+    if let Some(stale) = error.downcast_ref::<Stale>() {
+        return Err(InvalidInput::new()
+            .with(stale_field(&stale.current), CONTACT_CHANGED)
+            .into());
+    }
+    let reason = error
+        .downcast_ref::<DeletionRefused>()
+        .map(|refused| refused.reason.clone())
+        .or_else(|| {
+            error
+                .downcast_ref::<MergeRefused>()
+                .map(|refused| refused.reason.clone())
+        });
+    match reason {
+        Some(reason) => Err(InvalidInput::new().with(refused_field, reason).into()),
+        None => Err(error),
+    }
+}
+
+/// A page for a client: the numbers of the pages instead of links, which lead nowhere for it.
+#[derive(Serialize)]
+struct Listed<T> {
+    data: Vec<T>,
+    current_page: u64,
+    last_page: u64,
+    total: u64,
+}
+
+impl<T> Listed<T> {
+    fn of(found: Paginator<T>) -> Self {
+        Self {
+            current_page: found.current_page(),
+            last_page: found.last_page(),
+            total: found.total(),
+            data: found.into_items(),
+        }
+    }
+}
+
+/// What `contacts_list` reads.
+#[laravel::input]
+struct Listing {
+    q: Option<String>,
+    kind: Option<String>,
+    #[validate(min_value(1))]
+    page: Option<u64>,
+}
+
+/// The page `contacts_people` reads.
+#[laravel::input]
+struct Paging {
+    #[validate(min_value(1))]
+    page: Option<u64>,
+}
+
+/// The contact a tool names.
+#[laravel::input]
+struct Key {
+    #[validate(required, min_value(1))]
+    id: Option<i64>,
+}
+
+/// The person a tool places at an organization or removes from it.
+#[laravel::input]
+struct PersonKey {
+    #[validate(required, min_value(1))]
+    person: Option<i64>,
+}
+
+fn answer(value: &impl Serialize) -> laravel::Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}
+
+/// An object of `properties`, needing `required`.
+fn object<const N: usize>(properties: [(&str, Value); N], required: &[&str]) -> Value {
+    let properties: Map<String, Value> = properties
+        .into_iter()
+        .map(|(name, schema)| (name.to_owned(), schema))
+        .collect();
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+/// The schema of a [`WrittenContact`], with `more` properties before its own, which they need as well.
+fn contact_schema(more: Map<String, Value>) -> Value {
+    let text = |length: u32| json!({ "type": ["string", "null"], "maxLength": length });
+    let list = |properties: Value, required: &[&str]| {
+        json!({
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "object", "properties": properties, "required": required },
+        })
+    };
+    let required: Vec<String> = more.keys().cloned().chain(["kind".to_owned()]).collect();
+    let mut properties = more;
+    properties.extend([
+        (
+            "kind".to_owned(),
+            json!({ "type": "string", "enum": ["individual", "org"] }),
+        ),
+        ("given_name".to_owned(), text(120)),
+        ("family_name".to_owned(), text(120)),
+        ("name".to_owned(), text(200)),
+        (
+            "emails".to_owned(),
+            list(
+                json!({
+                    "address": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["work", "home", "other"] },
+                }),
+                &["address", "kind"],
+            ),
+        ),
+        (
+            "phones".to_owned(),
+            list(
+                json!({
+                    "number": {
+                        "type": "string",
+                        "description": "without its country code, in the application's default country",
+                    },
+                    "kind": { "type": "string", "enum": ["work", "mobile", "home", "fax", "other"] },
+                }),
+                &["number", "kind"],
+            ),
+        ),
+        (
+            "addresses".to_owned(),
+            list(
+                json!({
+                    "kind": { "type": "string", "enum": ["main", "billing", "delivery", "other"] },
+                    "label": text(120),
+                    "street": { "type": "string", "maxLength": 200 },
+                    "extended": text(200),
+                    "postal_code": text(16),
+                    "locality": { "type": "string", "maxLength": 120 },
+                    "region": text(120),
+                    "country": { "type": "string", "description": "a code of ISO 3166-1, such as DE" },
+                }),
+                &["kind", "street", "locality", "country"],
+            ),
+        ),
+        ("note".to_owned(), text(10_000)),
+    ]);
+    json!({ "type": "object", "properties": properties, "required": required })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::Action;
+    use crate::{AddressKind, ContactKind, EmailKind, PhoneKind};
+
+    /// The values a schema offers at `pointer`.
+    fn offered(action: Action, pointer: &str) -> Vec<String> {
+        action
+            .schema()
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .map_or_else(Vec::new, |values| {
+                values.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+            })
+    }
+
+    fn written(value: impl serde::Serialize) -> String {
+        serde_json::to_value(value)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    /// A new kind fails to compile here until the schemas offer it.
+    #[test]
+    fn the_schemas_offer_every_kind() {
+        for kind in [ContactKind::Person, ContactKind::Organization] {
+            match kind {
+                ContactKind::Person | ContactKind::Organization => {}
+            }
+            assert!(offered(Action::Create, "/properties/kind/enum").contains(&written(kind)));
+            assert!(offered(Action::List, "/properties/kind/enum").contains(&written(kind)));
+        }
+        for kind in [EmailKind::Work, EmailKind::Home, EmailKind::Other] {
+            match kind {
+                EmailKind::Work | EmailKind::Home | EmailKind::Other => {}
+            }
+            assert!(offered(Action::Update, "/properties/emails/items/properties/kind/enum").contains(&written(kind)));
+        }
+        for kind in [
+            PhoneKind::Work,
+            PhoneKind::Mobile,
+            PhoneKind::Home,
+            PhoneKind::Fax,
+            PhoneKind::Other,
+        ] {
+            match kind {
+                PhoneKind::Work | PhoneKind::Mobile | PhoneKind::Home | PhoneKind::Fax | PhoneKind::Other => {}
+            }
+            assert!(offered(Action::Update, "/properties/phones/items/properties/kind/enum").contains(&written(kind)));
+        }
+        for kind in [
+            AddressKind::Main,
+            AddressKind::Billing,
+            AddressKind::Delivery,
+            AddressKind::Other,
+        ] {
+            match kind {
+                AddressKind::Main | AddressKind::Billing | AddressKind::Delivery | AddressKind::Other => {}
+            }
+            assert!(
+                offered(Action::Create, "/properties/addresses/items/properties/kind/enum").contains(&written(kind))
+            );
+        }
+    }
+
+    #[test]
+    fn a_change_needs_the_key_and_version_besides_the_kind() {
+        assert_eq!(offered(Action::Create, "/required"), ["kind"]);
+        assert_eq!(offered(Action::Update, "/required"), ["id", "version", "kind"]);
+    }
+}

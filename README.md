@@ -166,6 +166,51 @@ one it went into; every other route answers `404` for it, so that nothing change
 contact as it is now under `current`; a refusal of the application, such as `DeletionRefused`, `409` with its reason.
 A body may be at most 256 KiB.
 
+## MCP
+
+With the feature `mcp`, `laravel_rust_contacts::mcp::tools::<User>(area)` gives the address book's tools for one area
+of your [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) setup, one for each route, for the
+same people and through the same functions.
+
+Your token holder names the person behind a token through `ContactsHolder`; the tools ask that person's `may`, as the
+routes do. A holder who is no person, such as a service account, may not use them:
+
+```rust,ignore
+use laravel_rust_contacts::mcp::ContactsHolder;
+
+impl ContactsHolder for User {
+    type User = User;
+
+    fn contacts_user(&self) -> Option<&User> {
+        Some(self)
+    }
+}
+
+let mut tools = my_tools();
+tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
+```
+
+| Tool | Ability | Arguments | Answer |
+|---|---|---|---|
+| `contacts_list` | `View` | `q`, `kind`, `page` | `data`, each contact with its `links`, and `current_page`, `last_page`, `total` |
+| `contacts_show` | `View` | `id` | the contact with its `links`; a merged key shows the contact it went into |
+| `contacts_create` | `View`, `Create` | a `WrittenContact` | `contact` and `possible_duplicates` |
+| `contacts_update` | `View`, `Update` | `id`, `version` and a `WrittenContact` | the changed contact |
+| `contacts_delete` | `View`, `Delete` | `id`, `version` | `deleted` |
+| `contacts_merge` | `View`, `Merge` | `id`, `version`, `from`, `from_version` | the contact after `from` went into it |
+| `contacts_people` | `View` | `id`, `page` | an organization's people, as `contacts_list` pages |
+| `contacts_affiliate` | `View`, `Update` | `id` (the organization), `person`, `function`, `position` | the person's place |
+| `contacts_unaffiliate` | `View`, `Update` | `id` (the organization), `person` | `removed` |
+
+Every tool answers in the order the routes do: it is gone while the address book is switched off; then "you may not do
+that" to someone who may not, before it reads its arguments; then "not found" for an `id` without a contact; and only
+then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of a merged contact.
+MCP has no answer like `409`: a change made on an older version answers as input that doesn't pass, with the message
+`contacts_contact_changed` under `version` (or `from_version`), and a refusal of the application with its reason under
+`id` (or `from`); the client reads the contact as it is now with `contacts_show`. Tokens that only read see the three
+tools that read. The tools' descriptions are in `MESSAGES`, under the tool's name and `_tool`, such as
+`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language.
+
 ## Console
 
 | Command | What it does |
@@ -179,8 +224,8 @@ and may refuse it, which the command says.
 
 ## The switch
 
-The address book's routes have one switch, the feature flag `contacts` (`address_book`), on until switched off. Off,
-every route answers `404`; the contacts stay, and the functions above work either way.
+The address book's routes and tools have one switch, the feature flag `contacts` (`address_book`), on until switched
+off. Off, every route answers `404` and the tools are gone; the contacts stay, and the functions above work either way.
 
 ## Limitations
 

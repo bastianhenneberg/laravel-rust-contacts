@@ -24,7 +24,7 @@ fn every_error_has_its_message_in_the_list() {
         assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
         assert_eq!(error.to_string(), error.message());
     }
-    assert_eq!(MESSAGES.len(), 18);
+    assert_eq!(MESSAGES.len(), 27);
 }
 
 #[test]

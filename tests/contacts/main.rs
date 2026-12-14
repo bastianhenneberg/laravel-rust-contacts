@@ -3,6 +3,8 @@
 mod affiliating;
 mod commands;
 mod common;
+#[cfg(feature = "mcp")]
+mod mcp;
 mod merging;
 mod queries;
 mod reading;

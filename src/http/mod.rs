@@ -14,8 +14,11 @@ use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 use serde::Serialize;
 
+use laravel::validation::InvalidInput;
+
 use crate::messages::CONTACT_CHANGED;
-use crate::{Contact, ContactAbility, ContactsMessage, ContactsUser, Stale};
+use crate::settings::Settings;
+use crate::{Contact, ContactAbility, ContactsMessage, ContactsUser, Stale, WrittenContact};
 
 /// How many contacts, or people of an organization, a page of the routes holds.
 pub const PER_PAGE: u64 = 25;
@@ -51,7 +54,43 @@ impl<U: ContactsUser> Middleware for Allows<U> {
 #[laravel::input]
 pub(crate) struct SeenVersion {
     /// The contact's `version` as it was read.
+    #[validate(required)]
     pub(crate) version: i64,
+}
+
+/// The version a change was made on and the contact it writes, as read from the same input, or `422` with the
+/// messages of both at once: a change without its version also hears what is wrong with the contact.
+pub(crate) async fn version_and_contact(
+    version: laravel::Result<SeenVersion>,
+    written: laravel::Result<WrittenContact>,
+) -> laravel::Result<(i64, WrittenContact)> {
+    match (version, written) {
+        (Ok(SeenVersion { version }), Ok(written)) => Ok((version, written)),
+        (Ok(_), Err(wrong_contact)) => Err(wrong_contact),
+        (Err(no_version), Err(wrong_contact)) => Err(together(no_version, Some(&wrong_contact))),
+        (Err(no_version), Ok(written)) => {
+            let default_country = laravel::resolve::<Settings>().await?.default_country;
+            let wrong_contact = written.checked(default_country).await.err();
+            Err(together(no_version, wrong_contact.as_ref()))
+        }
+    }
+}
+
+/// The messages of `first` and of `second` as one `422`, when both are input that doesn't pass; otherwise `first`.
+fn together(first: laravel::Error, second: Option<&laravel::Error>) -> laravel::Error {
+    let (Some(first_input), Some(second_input)) = (
+        first.downcast_ref::<InvalidInput>(),
+        second.and_then(|second| second.downcast_ref::<InvalidInput>()),
+    ) else {
+        return first;
+    };
+    let mut both = InvalidInput::new();
+    for (field, messages) in first_input.errors().iter().chain(second_input.errors()) {
+        for message in messages {
+            both.add(field.clone(), message.clone());
+        }
+    }
+    both.into()
 }
 
 /// The answer to a change made on an old version: `409` with the contact as it is now.

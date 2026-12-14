@@ -9,11 +9,14 @@ use crate::{Contact, ContactId, ContactsUser, Seen, merge};
 #[laravel::input]
 pub(crate) struct Merging {
     /// The version of the contact that stays, the one the path names.
-    version: i64,
+    #[validate(required)]
+    pub(crate) version: i64,
     /// The key of the contact that goes into it.
-    from: i64,
+    #[validate(required)]
+    pub(crate) from: i64,
     /// The version of the contact that goes.
-    from_version: i64,
+    #[validate(required)]
+    pub(crate) from_version: i64,
 }
 
 /// `POST /contacts/{contact}/merges`: merges the contact `from` into the one the path names; the merged contact, `409`

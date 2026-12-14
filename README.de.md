@@ -173,6 +173,52 @@ Kontakt ändert, den der Client nicht meinte. Eine Änderung auf einer älteren 
 `message` und dem Kontakt, wie er jetzt ist, unter `current`; eine Absage der Anwendung, etwa `DeletionRefused`, `409`
 mit ihrem Grund. Ein Body darf höchstens 256 KiB groß sein.
 
+## MCP
+
+Mit dem Feature `mcp` gibt `laravel_rust_contacts::mcp::tools::<User>(area)` die Werkzeuge des Adressbuchs für einen
+Bereich Ihres [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access), eines je Route, für
+dieselben Menschen und über dieselben Funktionen.
+
+Ihr Token-Inhaber nennt über `ContactsHolder` die Person hinter einem Token; die Werkzeuge fragen deren `may`, wie die
+Routen. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, darf sie nicht nutzen:
+
+```rust,ignore
+use laravel_rust_contacts::mcp::ContactsHolder;
+
+impl ContactsHolder for User {
+    type User = User;
+
+    fn contacts_user(&self) -> Option<&User> {
+        Some(self)
+    }
+}
+
+let mut tools = my_tools();
+tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
+```
+
+| Werkzeug | Recht | Argumente | Antwort |
+|---|---|---|---|
+| `contacts_list` | `View` | `q`, `kind`, `page` | `data`, jeder Kontakt mit seinen `links`, und `current_page`, `last_page`, `total` |
+| `contacts_show` | `View` | `id` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
+| `contacts_create` | `View`, `Create` | ein `WrittenContact` | `contact` und `possible_duplicates` |
+| `contacts_update` | `View`, `Update` | `id`, `version` und ein `WrittenContact` | der geänderte Kontakt |
+| `contacts_delete` | `View`, `Delete` | `id`, `version` | `deleted` |
+| `contacts_merge` | `View`, `Merge` | `id`, `version`, `from`, `from_version` | der Kontakt, nachdem `from` in ihn ging |
+| `contacts_people` | `View` | `id`, `page` | die Personen eines Unternehmens, seitenweise wie bei `contacts_list` |
+| `contacts_affiliate` | `View`, `Update` | `id` (das Unternehmen), `person`, `function`, `position` | der Platz der Person |
+| `contacts_unaffiliate` | `View`, `Update` | `id` (das Unternehmen), `person` | `removed` |
+
+Jedes Werkzeug antwortet in der Reihenfolge der Routen: Es fehlt, solange das Adressbuch ausgeschaltet ist; dann „Sie
+dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`
+ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur `contacts_show` folgt dem
+Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung auf einer älteren Version
+antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter `version` (oder
+`from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er jetzt ist,
+liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die drei lesenden Werkzeuge. Die Beschreibungen der
+Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
+`ContactsUser::translate` gibt sie in der Sprache der Person.
+
 ## Konsole
 
 | Befehl | Was er tut |
@@ -186,8 +232,9 @@ Sie handeln als Betreiber, über dieselben Funktionen wie die Routen: Die Listen
 
 ## Der Schalter
 
-Die Routen des Adressbuchs haben einen Schalter, das Feature-Flag `contacts` (`address_book`), an, bis es
-ausgeschaltet wird. Aus antwortet jede Route `404`; die Kontakte bleiben, und die Funktionen oben arbeiten trotzdem.
+Die Routen und Werkzeuge des Adressbuchs haben einen Schalter, das Feature-Flag `contacts` (`address_book`), an, bis
+es ausgeschaltet wird. Aus antwortet jede Route `404`, und die Werkzeuge fehlen; die Kontakte bleiben, und die
+Funktionen oben arbeiten trotzdem.
 
 ## Grenzen
 

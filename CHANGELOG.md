@@ -47,3 +47,9 @@ All notable changes to this crate are documented here. The format follows
 - The feature flag `contacts` (`address_book`) switches the routes off and on, also with `contacts:disable` and
   `contacts:enable`; `contacts:delete` and `contacts:merge` name the contacts and ask before they write, or not with
   `--force`, and the application's listeners may refuse them as on the routes.
+- With the feature `mcp`, `mcp::tools` gives the address book's tools for MCP clients on laravel-rust-mcp-access, one
+  for each route (`contacts_list`, `contacts_show`, `contacts_create`, `contacts_update`, `contacts_delete`,
+  `contacts_merge`, `contacts_people`, `contacts_affiliate`, `contacts_unaffiliate`), asking the person behind the
+  token, through `mcp::ContactsHolder`, what the routes ask, in the same order: the abilities before the arguments,
+  the contact before the rest of them. A change on an older version or a refusal of the application answers as input
+  that doesn't pass, under `version` or `from_version`, `id` or `from`. Their descriptions are in `MESSAGES`.

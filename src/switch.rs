@@ -1,13 +1,14 @@
-//! The package's one switch: whether the address book's routes answer.
+//! The package's one switch: whether the address book's routes answer and its tools are there.
 
 use laravel::feature::{RequireFeature, flag};
 
-/// The switch for the address book's routes, stored application-wide under `contacts`, on unless switched off.
+/// The switch for the address book's routes and tools, stored application-wide under `contacts`, on unless switched
+/// off.
 ///
-/// Off, every route of [`routes`](crate::routes) answers `404`, as a path that doesn't exist. The contacts stay as they
-/// are, and the package's functions, such as [`find`](crate::find) or [`create`](crate::create), work either way: the
-/// application's own pages that point at contacts keep working. Switch it with `contacts:enable` and
-/// `contacts:disable`, or in code:
+/// Off, every route of [`routes`](crate::routes) answers `404`, as a path that doesn't exist, and the MCP tools are
+/// gone. The contacts stay as they are, and the package's functions, such as [`find`](crate::find) or
+/// [`create`](crate::create), work either way: the application's own pages that point at contacts keep working.
+/// Switch it with `contacts:enable` and `contacts:disable`, or in code:
 ///
 /// ```no_run
 /// use laravel::feature;

@@ -51,16 +51,19 @@ pub fn create_app() -> Application {
 
 /// The application keeping every contact and every two contacts apart, as one whose customers they are.
 pub fn refusing() -> Application {
-    configure()
-        .with_events(|events, _| {
-            events.listen(async |_: Event<DeletingContact>| -> laravel::Result<()> {
-                Err(DeletionRefused::because("The contact is a customer.").into())
-            });
-            events.listen(async |_: Event<MergingContacts>| -> laravel::Result<()> {
-                Err(MergeRefused::because("Both contacts are customers.").into())
-            });
-        })
-        .create()
+    refusing_events(configure()).create()
+}
+
+/// `builder` with listeners that refuse every deletion and every merge.
+pub fn refusing_events(builder: ApplicationBuilder) -> ApplicationBuilder {
+    builder.with_events(|events, _| {
+        events.listen(async |_: Event<DeletingContact>| -> laravel::Result<()> {
+            Err(DeletionRefused::because("The contact is a customer.").into())
+        });
+        events.listen(async |_: Event<MergingContacts>| -> laravel::Result<()> {
+            Err(MergeRefused::because("Both contacts are customers.").into())
+        });
+    })
 }
 
 /// An account of the application, which may do in the address book what its `abilities` name, such as `View,Update`.
@@ -215,4 +218,189 @@ pub fn field_errors(error: &laravel::Error) -> Vec<(String, Vec<String>)> {
         .iter()
         .map(|(field, messages)| (field.clone(), messages.clone()))
         .collect()
+}
+
+/// The application with the address book's tools for MCP clients, in an area every token reaches, so that the tools
+/// alone keep out whoever may not do what they do.
+#[cfg(feature = "mcp")]
+pub mod mcp {
+    use laravel::foundation::ApplicationBuilder;
+    use laravel::model::create;
+    use laravel::testing::TestResponse;
+    use laravel::testing::prelude::*;
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_contacts::mcp::ContactsHolder;
+    use laravel_rust_mcp_access::{Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, issue};
+    use serde_json::Value;
+
+    use super::{User, configure};
+
+    pub const FORBIDDEN: &str = "[mcp-access.forbidden] You may not do that.";
+    pub const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Contacts;
+
+    impl McpArea for Contacts {
+        const ALL: &'static [Self] = &[Contacts];
+
+        fn ability(self) -> Ability {
+            const CONTACTS: Ability = Ability::new("contacts", "Contacts").preselected();
+            CONTACTS
+        }
+    }
+
+    impl HasApiTokens for User {
+        type Key = i64;
+
+        async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+            if kind != USER {
+                return Ok(None);
+            }
+            User::query().find(id).await
+        }
+
+        fn token_holder_id(&self) -> i64 {
+            self.id
+        }
+
+        fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_grant(&self, _: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+    }
+
+    impl McpHolder for User {
+        type Area = Contacts;
+
+        fn holder_name(&self) -> String {
+            self.name.clone()
+        }
+
+        fn may_use_mcp(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_reach(&self, _: Contacts) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn translate(&self, notice: Notice) -> String {
+            format!("[{}] {}", notice.key(), notice.english())
+        }
+    }
+
+    /// Robot stands for a holder who is no person, such as a service account.
+    impl ContactsHolder for User {
+        type User = User;
+
+        fn contacts_user(&self) -> Option<&User> {
+            (self.name != "Robot").then_some(self)
+        }
+    }
+
+    impl User {
+        /// A holder who is no person, though its account may do everything.
+        pub async fn robot() -> laravel::Result<Self> {
+            create!(User {
+                name: "Robot",
+                password: "secret",
+                abilities: "View,Create,Update,Delete,Merge"
+            })
+            .await
+        }
+    }
+
+    fn with_mcp(builder: ApplicationBuilder) -> Application {
+        builder
+            .with_providers(|providers| {
+                providers.add(
+                    ApiTokensServiceProvider::new::<User>()
+                        .prefix("con")
+                        .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Contacts>())),
+                );
+                providers.add(McpAccessServiceProvider::new(
+                    laravel_rust_contacts::mcp::tools::<User>(Contacts),
+                ));
+            })
+            .with_routing(|routing, _| {
+                routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+            })
+            .create()
+    }
+
+    pub fn create_mcp() -> Application {
+        with_mcp(configure())
+    }
+
+    /// The application with its tools, keeping every contact and every two contacts apart.
+    pub fn refusing_mcp() -> Application {
+        with_mcp(super::refusing_events(configure()))
+    }
+
+    /// A token of `user` that reads and writes.
+    pub async fn token(user: &User) -> laravel::Result<String> {
+        issued(user, Access::ReadWrite).await
+    }
+
+    /// A token of `user` that only reads.
+    pub async fn reading_token(user: &User) -> laravel::Result<String> {
+        issued(user, Access::Read).await
+    }
+
+    async fn issued(user: &User, access: Access) -> laravel::Result<String> {
+        let new = NewToken {
+            name: "Laptop".to_owned(),
+            access,
+            areas: vec![Contacts],
+            expires_in_days: None,
+        };
+        Ok(issue(user, new).await?.plain_text_token.expose().to_owned())
+    }
+
+    /// A JSON-RPC request as an MCP client sends it.
+    pub async fn rpc(app: &Application, token: &str, method: &str, params: Value) -> TestResponse {
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            .await
+    }
+
+    /// The result of calling `tool` with `arguments`.
+    pub async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+        let response = rpc(
+            app,
+            token,
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments }),
+        )
+        .await;
+        response.assert_ok();
+        response.json()["result"].take()
+    }
+
+    /// The structured result of a call that did its work.
+    pub async fn done(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+        let mut result = call(app, token, tool, arguments).await;
+        assert_eq!(result["isError"], json!(false), "{tool}: {result}");
+        result["structuredContent"].take()
+    }
+
+    /// The text of a call that was refused.
+    pub async fn refused(app: &Application, token: &str, tool: &str, arguments: Value) -> String {
+        let result = call(app, token, tool, arguments).await;
+        assert_eq!(result["isError"], json!(true), "{tool}: {result}");
+        result["content"][0]["text"].as_str().unwrap_or_default().to_owned()
+    }
+
+    /// The messages by field of a call whose arguments didn't pass.
+    pub async fn invalid(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+        let mut result = call(app, token, tool, arguments).await;
+        assert_eq!(result["isError"], json!(true), "{tool}: {result}");
+        result["structuredContent"]["errors"].take()
+    }
 }

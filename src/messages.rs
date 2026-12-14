@@ -41,4 +41,29 @@ laravel_rust_support::messages! {
     MERGED_WITH_ANOTHER_KIND = "Only two people or two organizations can be merged.";
     /// The answer to a change of a contact that someone else changed since it was read.
     CONTACT_CHANGED = "Someone else has changed this contact in the meantime. Reload it to see their change.";
+    /// What the MCP tool `contacts_list` does.
+    LIST_TOOL = "Lists contacts, 25 to a page in the order of their names: with `q`, those with each of its words in a \
+        name, an email address or a phone number; with `kind`, only people (`individual`) or only organizations \
+        (`org`).";
+    /// What the MCP tool `contacts_show` does.
+    SHOW_TOOL = "Shows a contact with its email addresses, phone numbers, postal addresses, organizations or people, \
+        links and `version`. The key of a merged contact shows the contact it went into.";
+    /// What the MCP tool `contacts_create` does.
+    CREATE_TOOL = "Adds a person or an organization with its email addresses, phone numbers and postal addresses, and \
+        names the contacts that may be the same one.";
+    /// What the MCP tool `contacts_update` does.
+    UPDATE_TOOL = "Changes a contact into what the arguments hold, made on the `version` it was read at: what they \
+        leave out or leave empty, the contact no longer has.";
+    /// What the MCP tool `contacts_delete` does.
+    DELETE_TOOL = "Deletes a contact, made on the `version` it was read at.";
+    /// What the MCP tool `contacts_merge` does.
+    MERGE_TOOL = "Merges the contact `from` into the contact `id`, each at the version it was read at: nothing either \
+        holds is lost, and `from` is gone afterwards.";
+    /// What the MCP tool `contacts_people` does.
+    PEOPLE_TOOL = "Lists an organization's people, 25 to a page, in its order.";
+    /// What the MCP tool `contacts_affiliate` does.
+    AFFILIATE_TOOL = "Places the person `person` at the organization `id`, with a function and a place among its \
+        people, or changes their place there.";
+    /// What the MCP tool `contacts_unaffiliate` does.
+    UNAFFILIATE_TOOL = "Removes the person `person` from the organization `id`.";
 }

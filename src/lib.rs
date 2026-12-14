@@ -48,6 +48,8 @@ mod events;
 mod folding;
 mod http;
 mod kind;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 mod merging;
 mod messages;
 mod personal;

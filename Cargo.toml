@@ -16,6 +16,7 @@ include = ["/src/**", "/database/**", "/build.rs", "/Cargo.toml", "/README.md", 
 # Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
 # Postgres.
 [package.metadata.docs.rs]
+all-features = true
 features = ["laravel-rust/database-postgres"]
 
 # The migrations are loaded by `laravel::db::migrations!` from their folders, not through `mod` lines.
@@ -46,6 +47,15 @@ unicode-security = "0.1"
 # Unicode normalization (MIT/Apache-2.0, unicode-rs), which unicode-security already brings: a name is searched without
 # its accents, so `muller` finds `Müller` on every database, whatever its collation.
 unicode-normalization = "0.1.26"
+# The MCP server of the Laravel for Rust packages (MIT, our own), so the address book's tools join an application's
+# rather than speaking MCP themselves. Only with the `mcp` feature.
+laravel-rust-mcp-access = { version = "0.9.1", optional = true }
+# The tools' arguments and answers as JSON (MIT/Apache-2.0, comes with the framework and with mcp-access).
+serde_json = { version = "1", optional = true }
+
+[features]
+# The address book's tools for MCP clients, on laravel-rust-mcp-access.
+mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 
 [dev-dependencies]
 # The tests run on every database the framework supports.
@@ -59,6 +69,8 @@ laravel-rust = { version = "0.3.0", default-features = false, features = [
 tokio = { version = "1", features = ["macros", "rt"] }
 # How the values are written as JSON (MIT/Apache-2.0, comes with the framework).
 serde_json = "1"
+# The tokens the MCP tests sign in with, as an application issues them (MIT, our own).
+laravel-rust-api-tokens = "0.6"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]
