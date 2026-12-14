@@ -320,6 +320,25 @@ async fn the_application_refuses_a_merge_before_anything_is_written(_app: Applic
     Ok(())
 }
 
+#[laravel::test(app = common::create_app)]
+async fn a_place_that_stays_keeps_its_own_function(_app: Application) -> laravel::Result<()> {
+    let into = added(person("Ada", "Lovelace")).await?;
+    let from = added(person("Ada", "King")).await?;
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let in_role = |function: &str| WrittenAffiliation {
+        function: Some(function.to_owned()),
+        ..WrittenAffiliation::default()
+    };
+    affiliate(into.id, engines.id, in_role("Purchasing")).await?;
+    affiliate(from.id, engines.id, in_role("Accounting")).await?;
+
+    let merged = merge(from.seen(), into.seen()).await?;
+
+    assert_eq!(merged.organizations.len(), 1);
+    assert_eq!(merged.organizations[0].function.as_deref(), Some("Purchasing"));
+    Ok(())
+}
+
 /// An application that merges the two organizations while the people are merged, after the people's places were read:
 /// what a merge of the organizations does at the same time, in one transaction, so every database sees it.
 fn merging_organizations_meanwhile() -> Application {
