@@ -9,6 +9,8 @@ import { ada, choices, inLocale, words } from '../ui';
 
 const store = vi.spyOn(router, 'post');
 const update = vi.spyOn(router, 'put');
+const scrolled = vi.fn();
+Element.prototype.scrollIntoView = scrolled;
 
 describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
     const t = words(locale);
@@ -130,5 +132,7 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
 
         expect(await screen.findByText(t('contacts.stale.title'))).toBeTruthy();
         expect(screen.getByText('Changed meanwhile.')).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByRole('alert'));
+        expect(scrolled).toHaveBeenCalledWith({ block: 'center' });
     });
 });

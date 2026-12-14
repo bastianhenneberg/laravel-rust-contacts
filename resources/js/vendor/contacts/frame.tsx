@@ -1,5 +1,5 @@
 import { Head, router } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useId } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -85,16 +85,27 @@ export function Section({ title, children }: { title: string; children: ReactNod
     );
 }
 
-/** Says that someone else changed the contact since the page was read, and loads it as it is now. */
+/**
+ * Says that someone else changed the contact since the page was read, and loads it as it is now. The pages send with
+ * their scroll kept, and the button that sent sits far below, so the notice brings itself into view and takes the focus.
+ */
 export function StaleNotice({ message, reload }: { message?: string; reload: string }) {
     const { t } = useTranslation();
+    const notice = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (message) {
+            notice.current?.scrollIntoView({ block: 'center' });
+            notice.current?.focus({ preventScroll: true });
+        }
+    }, [message]);
 
     if (!message) {
         return null;
     }
 
     return (
-        <Alert variant="destructive">
+        <Alert ref={notice} tabIndex={-1} variant="destructive">
             <AlertTitle>{t('contacts.stale.title')}</AlertTitle>
             <AlertDescription>{message}</AlertDescription>
             <AlertAction>

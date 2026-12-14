@@ -9,6 +9,8 @@ import Merge from '../../pages/vendor/contacts/Merge';
 import { ada, inLocale, words } from '../ui';
 
 const merge = vi.spyOn(router, 'post');
+const scrolled = vi.fn();
+Element.prototype.scrollIntoView = scrolled;
 
 const stays: ContactsMergeSide = { ...ada, id: 7, display_name: 'Ada Lovelace', version: 3, href: '/crm/contacts/7' };
 const goes: ContactsMergeSide = {
@@ -29,8 +31,8 @@ describe.each(['de', 'en'])('Merge (%s)', (locale) => {
 
     beforeEach(() => merge.mockClear());
 
-    function show(chosen: boolean) {
-        inLocale(locale, '/crm/contacts/7/merges/create?search=lovelace');
+    function show(chosen: boolean, errors: Record<string, string> = {}) {
+        inLocale(locale, '/crm/contacts/7/merges/create?search=lovelace', errors);
         render(
             <Merge
                 contact={stays}
@@ -102,5 +104,13 @@ describe.each(['de', 'en'])('Merge (%s)', (locale) => {
             { version: 3, from: 8, from_version: 5 },
             expect.anything(),
         );
+    });
+
+    it('brings the notice into view when someone else changed a contact before the merge', () => {
+        show(true, { version: 'Changed meanwhile.' });
+
+        expect(screen.getByText('Changed meanwhile.')).toBeTruthy();
+        expect(document.activeElement).toBe(screen.getByRole('alert'));
+        expect(scrolled).toHaveBeenCalledWith({ block: 'center' });
     });
 });
