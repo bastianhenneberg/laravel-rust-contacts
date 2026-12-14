@@ -395,7 +395,7 @@ mod tests {
             ("٠١٢٣٤٥٦٧٨٩", "EG"),
             ("+49 40 123456;ext=", "DE"),
         ] {
-            let _ = PhoneNumber::parse(text, country(default));
+            assert!(PhoneNumber::parse(text, country(default)).is_err(), "{text:?} from {default}");
         }
     }
 
