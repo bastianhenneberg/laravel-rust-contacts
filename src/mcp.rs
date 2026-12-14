@@ -25,6 +25,7 @@ use crate::messages::{
     AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL, SHOW_TOOL,
     UNAFFILIATE_TOOL, UPDATE_TOOL,
 };
+use crate::writing::lock_database_on_sqlite;
 use crate::{
     Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, MergeRefused, Seen, Stale,
     WrittenAffiliation, WrittenContact,
@@ -161,23 +162,26 @@ impl Action {
         }
     }
 
-    fn schema(self) -> Value {
+    fn schema(self) -> Map<String, Value> {
         let id = json!({ "type": "integer", "minimum": 1, "description": "the contact's key" });
         let version = json!({ "type": "integer", "description": "the contact's `version` as it was read" });
         let page = json!({ "type": "integer", "minimum": 1 });
         let person = json!({ "type": "integer", "minimum": 1, "description": "the person's key" });
         match self {
-            Self::List => json!({
-                "type": "object",
-                "properties": {
-                    "q": {
-                        "type": "string",
-                        "description": "words to find in a name, an email address or a phone number",
-                    },
-                    "kind": { "type": "string", "enum": ["individual", "org"] },
-                    "page": page,
-                },
-            }),
+            Self::List => object(
+                [
+                    (
+                        "q",
+                        json!({
+                            "type": "string",
+                            "description": "words to find in a name, an email address or a phone number",
+                        }),
+                    ),
+                    ("kind", json!({ "type": "string", "enum": ["individual", "org"] })),
+                    ("page", page),
+                ],
+                &[],
+            ),
             Self::Show => object([("id", id)], &["id"]),
             Self::People => object([("id", id), ("page", page)], &["id"]),
             Self::Create => contact_schema(Map::new()),
@@ -218,9 +222,15 @@ impl Action {
         }
     }
 
-    /// Asks for the rights first, then finds the contact `id` names, then reads the other arguments, then does what
-    /// the route does.
+    /// Asks for the rights first, then reads the arguments, then does what the route does. A tool that changes
+    /// something runs in the transaction the MCP server opens around it: before the change, it reads nothing a second
+    /// change at the same time would make stale, so that one of them waits for the other, as on the routes. Only
+    /// arguments that don't pass make it look for the contacts they name, to answer `404` for one that isn't there
+    /// before their messages; the change itself answers `404` for a contact it doesn't find.
     async fn run<H: ContactsHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
+        if self.effect() != Effect::Reads {
+            lock_database_on_sqlite().await?;
+        }
         let user = holder.contacts_user().or_abort(403)?;
         allowed(user, self.ability()).await?;
         match self {
@@ -236,10 +246,7 @@ impl Action {
                 answer(&Listed::of(found.map(|contact| linked(contact, &mut links))))
             }
             Self::Show => {
-                let Key { id } = arguments(input).await?;
-                let contact = crate::find(ContactId::new(id.unwrap_or_default()))
-                    .await?
-                    .or_abort(404)?;
+                let contact = crate::find(key(input).await?).await?.or_abort(404)?;
                 let mut links = user.links(&[contact.id]).await?;
                 answer(&linked(contact, &mut links))
             }
@@ -248,21 +255,30 @@ impl Action {
                 answer(&Added::from(crate::create(written).await?))
             }
             Self::Update => {
-                let id = existing(input.clone()).await?;
-                let (version, written) =
-                    version_and_contact(arguments(input.clone()).await, arguments(input).await).await?;
+                let read = async {
+                    let id = key(input.clone()).await?;
+                    let (version, written) =
+                        version_and_contact(arguments(input.clone()).await, arguments(input.clone()).await).await?;
+                    Ok((id, version, written))
+                };
+                let (id, version, written) = found_first(read.await, &input, &["id"]).await?;
                 let changed = crate::update(Seen::new(id, version), written).await;
                 answer(&told_as_input(changed, |_| "version", "id")?)
             }
             Self::Delete => {
-                let id = existing(input.clone()).await?;
-                let SeenVersion { version } = arguments(input).await?;
+                let read = async {
+                    Ok((
+                        key(input.clone()).await?,
+                        arguments::<SeenVersion>(input.clone()).await?,
+                    ))
+                };
+                let (id, SeenVersion { version }) = found_first(read.await, &input, &["id"]).await?;
                 told_as_input(crate::delete(Seen::new(id, version)).await, |_| "version", "id")?;
                 answer(&json!({ "deleted": id }))
             }
             Self::Merge => {
-                let into = existing(input.clone()).await?;
-                let merging: Merging = arguments(input).await?;
+                let read = async { Ok((key(input.clone()).await?, arguments::<Merging>(input.clone()).await?)) };
+                let (into, merging) = found_first(read.await, &input, &["id", "from"]).await?;
                 let from = ContactId::new(merging.from);
                 let merged =
                     crate::merge(Seen::new(from, merging.from_version), Seen::new(into, merging.version)).await;
@@ -279,14 +295,22 @@ impl Action {
                 answer(&Listed::of(people))
             }
             Self::Affiliate => {
-                let organization = existing(input.clone()).await?;
-                let person = existing_person(input.clone()).await?;
-                let written: WrittenAffiliation = arguments(input).await?;
+                let read = async {
+                    let organization = key(input.clone()).await?;
+                    let PersonKey { person } = arguments(input.clone()).await?;
+                    let written: WrittenAffiliation = arguments(input.clone()).await?;
+                    Ok((organization, ContactId::new(person.unwrap_or_default()), written))
+                };
+                let (organization, person, written) = found_first(read.await, &input, &["id", "person"]).await?;
                 answer(&crate::affiliate(person, organization, written).await?)
             }
             Self::Unaffiliate => {
-                let organization = existing(input.clone()).await?;
-                let person = existing_person(input).await?;
+                let read = async {
+                    let organization = key(input.clone()).await?;
+                    let PersonKey { person } = arguments(input.clone()).await?;
+                    Ok((organization, ContactId::new(person.unwrap_or_default())))
+                };
+                let (organization, person) = found_first(read.await, &input, &["id", "person"]).await?;
                 crate::unaffiliate(person, organization).await?;
                 answer(&json!({ "removed": { "person": person, "organization": organization } }))
             }
@@ -315,17 +339,15 @@ impl<H: ContactsHolder> Tool<H> for ContactsTool<H> {
 
     fn description(&self, user: &H) -> String {
         let message = ContactsMessage::of(self.action.description());
-        match user.contacts_user() {
+        let described = match user.contacts_user() {
             Some(contacts_user) => contacts_user.translate(message),
             None => message.english.to_owned(),
-        }
+        };
+        described.replace(":per_page", &PER_PAGE.to_string())
     }
 
     fn input_schema(&self) -> Map<String, Value> {
-        match self.action.schema() {
-            Value::Object(schema) => schema,
-            _ => Map::new(),
-        }
+        self.action.schema()
     }
 
     fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
@@ -343,22 +365,33 @@ async fn allowed<U: ContactsUser>(user: &U, ability: ContactAbility) -> laravel:
     laravel::abort_unless(may, 403)
 }
 
+/// The key `id` names.
+async fn key(input: Value) -> laravel::Result<ContactId> {
+    let Key { id } = arguments(input).await?;
+    Ok(ContactId::new(id.unwrap_or_default()))
+}
+
 /// The contact `id` names, or `404` when there is none: a merged key isn't followed, so that nothing changes a contact
 /// the client didn't mean.
 async fn existing(input: Value) -> laravel::Result<ContactId> {
-    let Key { id } = arguments(input).await?;
-    found(id.unwrap_or_default()).await
+    let id = key(input).await?;
+    Ok(Contact::query().find(id).await?.or_abort(404)?.id)
 }
 
-/// The contact `person` names, or `404` when there is none.
-async fn existing_person(input: Value) -> laravel::Result<ContactId> {
-    let PersonKey { person } = arguments(input).await?;
-    found(person.unwrap_or_default()).await
-}
-
-async fn found(id: i64) -> laravel::Result<ContactId> {
-    let contact = Contact::query().find(ContactId::new(id)).await?.or_abort(404)?;
-    Ok(contact.id)
+/// What the arguments held, or, when they don't pass, `404` for the first of the contacts `keys` name that isn't
+/// there, before the messages: input is never checked against a contact that doesn't exist.
+async fn found_first<T>(read: laravel::Result<T>, input: &Value, keys: &[&str]) -> laravel::Result<T> {
+    let Err(error) = read else {
+        return read;
+    };
+    if error.downcast_ref::<InvalidInput>().is_some() {
+        for key in keys {
+            if let Some(id) = input.get(key).and_then(Value::as_i64).filter(|id| *id > 0) {
+                Contact::query().find(ContactId::new(id)).await?.or_abort(404)?;
+            }
+        }
+    }
+    Err(error)
 }
 
 /// `done`, or, for a change made on an old version, the message under the field `stale_field` names for the contact as
@@ -446,16 +479,25 @@ fn answer(value: &impl Serialize) -> laravel::Result<Value> {
 }
 
 /// An object of `properties`, needing `required`.
-fn object<const N: usize>(properties: [(&str, Value); N], required: &[&str]) -> Value {
+fn object<const N: usize>(properties: [(&str, Value); N], required: &[&str]) -> Map<String, Value> {
     let properties: Map<String, Value> = properties
         .into_iter()
         .map(|(name, schema)| (name.to_owned(), schema))
         .collect();
-    json!({ "type": "object", "properties": properties, "required": required })
+    schema_of(properties, required)
+}
+
+fn schema_of(properties: Map<String, Value>, required: &[impl AsRef<str>]) -> Map<String, Value> {
+    let required: Vec<&str> = required.iter().map(AsRef::as_ref).collect();
+    Map::from_iter([
+        ("type".to_owned(), json!("object")),
+        ("properties".to_owned(), Value::Object(properties)),
+        ("required".to_owned(), json!(required)),
+    ])
 }
 
 /// The schema of a [`WrittenContact`], with `more` properties before its own, which they need as well.
-fn contact_schema(more: Map<String, Value>) -> Value {
+fn contact_schema(more: Map<String, Value>) -> Map<String, Value> {
     let text = |length: u32| json!({ "type": ["string", "null"], "maxLength": length });
     let list = |properties: Value, required: &[&str]| {
         json!({
@@ -515,7 +557,7 @@ fn contact_schema(more: Map<String, Value>) -> Value {
         ),
         ("note".to_owned(), text(10_000)),
     ]);
-    json!({ "type": "object", "properties": properties, "required": required })
+    schema_of(properties, &required)
 }
 
 #[cfg(test)]
@@ -527,8 +569,7 @@ mod tests {
 
     /// The values a schema offers at `pointer`.
     fn offered(action: Action, pointer: &str) -> Vec<String> {
-        action
-            .schema()
+        Value::Object(action.schema())
             .pointer(pointer)
             .and_then(Value::as_array)
             .map_or_else(Vec::new, |values| {

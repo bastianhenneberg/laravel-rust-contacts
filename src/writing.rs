@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use laravel::db::{self, Builder, Driver, Values, col, values};
+use laravel::db::{self, Driver, Values, col, values};
 use laravel::errors::Status;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -184,24 +184,20 @@ async fn locked(seen: Seen) -> laravel::Result<Contact> {
     unchanged_since(contact, seen.version)
 }
 
-/// The contacts `first` and `second`, read through `query`, locked against other changes until the transaction ends.
+/// The contacts `first` and `second`, locked against other changes until the transaction ends.
 ///
 /// The lower key is locked first, whichever comes first here: two changes of the same two contacts then wait for each
 /// other, instead of each holding one lock and waiting for the other's.
-pub(crate) async fn locked_together(
-    first: ContactId,
-    second: ContactId,
-    query: impl Fn() -> Builder<Contact>,
-) -> laravel::Result<(Contact, Contact)> {
+pub(crate) async fn locked_together(first: ContactId, second: ContactId) -> laravel::Result<(Contact, Contact)> {
     let (lower, higher) = if first < second {
         (first, second)
     } else {
         (second, first)
     };
     lock_on_sqlite(lower).await?;
-    let lower = query().lock_for_update().find_or_fail(lower).await?;
+    let lower = Contact::query().lock_for_update().find_or_fail(lower).await?;
     lock_on_sqlite(higher).await?;
-    let higher = query().lock_for_update().find_or_fail(higher).await?;
+    let higher = Contact::query().lock_for_update().find_or_fail(higher).await?;
     Ok(if lower.id == first {
         (lower, higher)
     } else {
@@ -218,6 +214,13 @@ pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::R
         .into());
     }
     Ok(contact)
+}
+
+/// Takes SQLite's lock for a change before anything else in the transaction reads, such as the application asking
+/// who may do it, when a caller opened the transaction around more than the change, as an MCP server does around a
+/// tool. A write that matches no row is enough: SQLite takes its lock for the statement, not for a row.
+pub(crate) async fn lock_database_on_sqlite() -> laravel::Result<()> {
+    lock_on_sqlite(ContactId::new(0)).await
 }
 
 /// Takes SQLite's lock for the contact `id`'s change. SQLite has no row locks and ignores `for update`, and a

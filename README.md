@@ -203,13 +203,21 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 | `contacts_unaffiliate` | `View`, `Update` | `id` (the organization), `person` | `removed` |
 
 Every tool answers in the order the routes do: it is gone while the address book is switched off; then "you may not do
-that" to someone who may not, before it reads its arguments; then "not found" for an `id` without a contact; and only
-then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of a merged contact.
+that" to someone who may not, before it reads its arguments; then "not found" for an `id`, `from` or `person` without
+a contact; and only then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of a merged contact.
 MCP has no answer like `409`: a change made on an older version answers as input that doesn't pass, with the message
 `contacts_contact_changed` under `version` (or `from_version`), and a refusal of the application with its reason under
 `id` (or `from`); the client reads the contact as it is now with `contacts_show`. Tokens that only read see the three
 tools that read. The tools' descriptions are in `MESSAGES`, under the tool's name and `_tool`, such as
-`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language.
+`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language. Keep `:per_page` in a
+translation: the tool puts in how many entries a page holds.
+
+### Personal data in the MCP log
+
+laravel-rust-mcp-access writes each call of a tool that changes something to its log, with the arguments its schema
+declares: names, email addresses, phone numbers, postal addresses and the start of a note of a contact. They stay
+there after the contact is deleted, until the application prunes the log. Name this log in the records of processing
+(GDPR Art. 30) and in what you tell people about their data, and keep it no longer than you need it.
 
 ## Console
 

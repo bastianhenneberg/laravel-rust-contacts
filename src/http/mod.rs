@@ -12,9 +12,8 @@ use std::marker::PhantomData;
 
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
-use serde::Serialize;
-
 use laravel::validation::InvalidInput;
+use serde::Serialize;
 
 use crate::messages::CONTACT_CHANGED;
 use crate::settings::Settings;

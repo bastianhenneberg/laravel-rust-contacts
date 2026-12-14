@@ -58,9 +58,11 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
         return Err(refused(MERGED_WITH_ITSELF));
     }
     db::transaction_with_attempts(ATTEMPTS, async |_| {
-        let (from_contact, into_contact) = locked_together(from.id, into.id, with_lists).await?;
-        let from_contact = unchanged_since(from_contact, from.version)?;
-        let into_contact = unchanged_since(into_contact, into.version)?;
+        // Both are locked before their lists are read: on MariaDB, a transaction that has read may not lock a row
+        // another changed since, and fails instead of waiting.
+        locked_together(from.id, into.id).await?;
+        let from_contact = unchanged_since(with_lists().find_or_fail(from.id).await?, from.version)?;
+        let into_contact = unchanged_since(with_lists().find_or_fail(into.id).await?, into.version)?;
         if from_contact.kind != into_contact.kind {
             return Err(refused(MERGED_WITH_ANOTHER_KIND));
         }
@@ -249,10 +251,8 @@ type Side = fn(&Affiliation) -> ContactId;
 
 /// Leads the key of `from`, and of every contact merged into it before, to `into`.
 async fn leave_trail(from: &Contact, into: ContactId) -> laravel::Result<()> {
-    db::table("contact_merges")
-        .filter(col("into_id").eq(from.id))
-        .update(values! { into_id: into })
-        .await?;
+    // The new row first: on MySQL and MariaDB, an update that finds no row locks the gap where it would be, and two
+    // merges that each hold that gap before they insert into it wait for each other.
     db::table("contact_merges")
         .insert(values! {
             from_id: from.id,
@@ -260,6 +260,10 @@ async fn leave_trail(from: &Contact, into: ContactId) -> laravel::Result<()> {
             into_id: into,
             merged_at: laravel::now(),
         })
+        .await?;
+    db::table("contact_merges")
+        .filter(col("into_id").eq(from.id))
+        .update(values! { into_id: into })
         .await?;
     Ok(())
 }

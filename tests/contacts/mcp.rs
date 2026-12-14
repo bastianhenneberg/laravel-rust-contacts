@@ -5,8 +5,8 @@ use laravel::db::{self, col, values};
 use laravel::feature;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, ContactAbility, ContactId, KIND_UNKNOWN, MESSAGES, ORGANIZATION_NAME_REQUIRED, WrittenAffiliation,
-    address_book, affiliate, find,
+    CONTACT_CHANGED, ContactAbility, ContactId, KIND_UNKNOWN, MESSAGES, ORGANIZATION_NAME_REQUIRED, PER_PAGE,
+    WrittenAffiliation, address_book, affiliate, find,
 };
 use serde_json::Value;
 
@@ -143,6 +143,35 @@ async fn a_missing_contact_is_not_found_before_the_other_arguments_are_read(app:
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let no_person = json!({ "id": engines.id, "person": missing, "position": -1 });
     assert_eq!(refused(&app, &admin, "contacts_affiliate", no_person).await, NOT_FOUND);
+    let no_from = json!({ "id": lovelace.id, "version": "one", "from": missing, "from_version": 1 });
+    assert_eq!(refused(&app, &admin, "contacts_merge", no_from).await, NOT_FOUND);
+    let no_contact = json!({ "id": missing, "version": "one", "kind": "individual" });
+    assert_eq!(refused(&app, &admin, "contacts_update", no_contact).await, NOT_FOUND);
+
+    // Arguments that pass meet the missing contact in the change itself.
+    for (tool, arguments) in [
+        (
+            "contacts_update",
+            json!({ "id": missing, "version": 1, "kind": "org", "name": "Engines" }),
+        ),
+        ("contacts_delete", json!({ "id": missing, "version": 1 })),
+        (
+            "contacts_merge",
+            json!({ "id": missing, "version": 1, "from": lovelace.id, "from_version": 1 }),
+        ),
+        (
+            "contacts_merge",
+            json!({ "id": lovelace.id, "version": 1, "from": missing, "from_version": 1 }),
+        ),
+        ("contacts_affiliate", json!({ "id": missing, "person": lovelace.id })),
+        ("contacts_affiliate", json!({ "id": engines.id, "person": missing })),
+        ("contacts_unaffiliate", json!({ "id": missing, "person": lovelace.id })),
+        ("contacts_unaffiliate", json!({ "id": engines.id, "person": missing })),
+    ] {
+        assert_eq!(refused(&app, &admin, tool, arguments).await, NOT_FOUND, "{tool}");
+    }
+    assert_eq!(count("contacts").await?, 2);
+    assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(1));
 
     Ok(())
 }
@@ -250,6 +279,12 @@ async fn a_merged_key_shows_the_contact_it_went_into_and_changes_nothing(app: Ap
     let delete = json!({ "id": king.id, "version": 1 });
     assert_eq!(refused(&app, &admin, "contacts_delete", delete).await, NOT_FOUND);
     assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(2));
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let babbage = added(organization("Babbage & Co")).await?;
+    affiliate(lovelace.id, engines.id, WrittenAffiliation::at(0)).await?;
+    laravel_rust_contacts::merge(babbage.seen(), engines.seen()).await?;
+    let people = json!({ "id": babbage.id });
+    assert_eq!(refused(&app, &admin, "contacts_people", people).await, NOT_FOUND);
 
     Ok(())
 }
@@ -462,6 +497,7 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
             .iter()
             .find_map(|(listed, english)| (*listed == name).then_some(*english))
             .unwrap_or_default();
+        let english = english.replace(":per_page", &PER_PAGE.to_string());
         assert_eq!(tool["description"], json!(format!("[{name}] {english}")), "{name}");
     }
     assert_eq!(list["annotations"]["readOnlyHint"], json!(true));
@@ -505,6 +541,99 @@ async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()
     assert_eq!(listed(&app, &admin).await.len(), 9);
     let shown = call(&app, &admin, "contacts_show", json!({ "id": lovelace.id })).await;
     assert_eq!(shown["isError"], json!(false));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn someone_who_may_not_learns_nothing_of_a_missing_contact(app: Application) -> laravel::Result<()> {
+    use ContactAbility::{Create, Delete, Merge, Update, View};
+    let lovelace = added(ada()).await?;
+    let nobody = token(&User::may_do(&[]).await?).await?;
+    let viewer = token(&User::may_do(&[View]).await?).await?;
+    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge]).await?).await?;
+    let missing = ContactId::new(999_999);
+
+    for (tool, ability, arguments) in every_tool(missing, lovelace.id) {
+        let mut refused_to = vec![&nobody, &without_view];
+        if ability != View {
+            refused_to.push(&viewer);
+        }
+        for holder in refused_to {
+            assert_eq!(
+                refused(&app, holder, tool, arguments.clone()).await,
+                FORBIDDEN,
+                "{tool}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_page_far_past_the_end_is_empty(app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let lovelace = added(ada()).await?;
+    affiliate(lovelace.id, engines.id, WrittenAffiliation::at(0)).await?;
+    let viewer = token(&User::may_do(&[ContactAbility::View]).await?).await?;
+
+    let listed = done(&app, &viewer, "contacts_list", json!({ "page": u64::MAX })).await;
+    assert_eq!(listed["data"], json!([]));
+    let people = done(&app, &viewer, "contacts_people", json!({ "id": engines.id, "page": 2 })).await;
+    assert_eq!(
+        (people["data"].clone(), people["current_page"].clone()),
+        (json!([]), json!(2))
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn every_tool_says_what_it_does_to_the_contacts(app: Application) -> laravel::Result<()> {
+    let admin = token(&User::admin().await?).await?;
+    let response = rpc(&app, &admin, "tools/list", json!({})).await;
+    let tools = response.json()["result"]["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let reads = matches!(name, "contacts_list" | "contacts_show" | "contacts_people");
+        assert_eq!(tool["annotations"]["readOnlyHint"], json!(reads), "{name}");
+        if !reads {
+            let creates = name == "contacts_create";
+            assert_eq!(tool["annotations"]["destructiveHint"], json!(!creates), "{name}");
+            assert_eq!(tool["annotations"]["idempotentHint"], json!(!creates), "{name}");
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_holder_who_is_no_person_reads_what_the_tools_do_in_english(app: Application) -> laravel::Result<()> {
+    let robot = token(&User::robot().await?).await?;
+
+    let response = rpc(&app, &robot, "tools/list", json!({})).await;
+    response.assert_ok();
+    let tools = response.json()["result"]["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(tools.len(), 9);
+    let list = tools
+        .iter()
+        .find(|tool| tool["name"] == json!("contacts_list"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        list["description"]
+            .as_str()
+            .map(|text| text.starts_with("Lists contacts, 25 to a page")),
+        Some(true),
+        "{list}"
+    );
 
     Ok(())
 }

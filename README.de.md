@@ -210,14 +210,23 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 | `contacts_unaffiliate` | `View`, `Update` | `id` (das Unternehmen), `person` | `removed` |
 
 Jedes Werkzeug antwortet in der Reihenfolge der Routen: Es fehlt, solange das Adressbuch ausgeschaltet ist; dann „Sie
-dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`
-ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur `contacts_show` folgt dem
+dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`,
+ein `from` oder eine `person` ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur `contacts_show` folgt dem
 Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung auf einer älteren Version
 antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter `version` (oder
 `from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er jetzt ist,
 liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die drei lesenden Werkzeuge. Die Beschreibungen der
 Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
-`ContactsUser::translate` gibt sie in der Sprache der Person.
+`ContactsUser::translate` gibt sie in der Sprache der Person. Lassen Sie `:per_page` in einer Übersetzung stehen: Das
+Werkzeug setzt ein, wie viele Einträge eine Seite hat.
+
+### Personenbezogene Daten im MCP-Protokoll
+
+laravel-rust-mcp-access schreibt jeden Aufruf eines Werkzeugs, das etwas ändert, in sein Protokoll, mit den Argumenten,
+die sein Schema nennt: Namen, E-Mail-Adressen, Telefonnummern, Anschriften und den Anfang einer Notiz eines Kontakts.
+Sie bleiben dort auch nach dem Löschen des Kontakts, bis die Anwendung das Protokoll aufräumt. Nennen Sie dieses
+Protokoll im Verzeichnis der Verarbeitungstätigkeiten (DSGVO Art. 30) und in den Informationen an die Betroffenen, und
+bewahren Sie es nicht länger auf, als Sie es brauchen.
 
 ## Konsole
 

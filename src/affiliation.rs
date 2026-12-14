@@ -88,7 +88,7 @@ pub async fn affiliate(
     written: WrittenAffiliation,
 ) -> laravel::Result<Affiliation> {
     db::transaction_with_attempts(ATTEMPTS, async move |_| {
-        let (person_contact, organization_contact) = locked_together(person, organization, Contact::query).await?;
+        let (person_contact, organization_contact) = locked_together(person, organization).await?;
         written.validate().await?;
         refuse_wrong_kinds(&person_contact, &organization_contact)?;
 
@@ -143,7 +143,7 @@ pub async fn affiliate(
 /// - The database's error.
 pub async fn unaffiliate(person: ContactId, organization: ContactId) -> laravel::Result<()> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
-        locked_together(person, organization, Contact::query).await?;
+        locked_together(person, organization).await?;
         let before = between(person, organization)
             .first()
             .await?
