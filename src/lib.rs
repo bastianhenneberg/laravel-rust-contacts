@@ -39,12 +39,14 @@
 mod affiliation;
 mod channels;
 mod columns;
+mod commands;
 mod contact;
 mod country;
 mod email;
 mod error;
 mod events;
 mod folding;
+mod http;
 mod kind;
 mod merging;
 mod messages;
@@ -53,8 +55,14 @@ mod phone;
 mod provider;
 mod reading;
 mod settings;
+mod switch;
+mod user;
 mod writing;
 mod written;
+
+use laravel::auth::Authenticate;
+use laravel::http::middleware::LimitBody;
+use laravel::prelude::*;
 
 pub use affiliation::{Affiliation, WrittenAffiliation, affiliate, unaffiliate};
 pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, EmailKind, PhoneKind};
@@ -66,6 +74,7 @@ pub use events::{
     AffiliationChanged, ContactCreated, ContactDeleted, ContactUpdated, ContactsMerged, DeletingContact,
     DeletionRefused, MergeRefused, MergingContacts,
 };
+pub use http::PER_PAGE;
 pub use kind::ContactKind;
 pub use merging::merge;
 pub use messages::{
@@ -79,5 +88,71 @@ pub use personal::PersonalText;
 pub use phone::PhoneNumber;
 pub use provider::ContactsServiceProvider;
 pub use reading::{PEOPLE_LOADED, PeopleAt, Search, find, find_many, people_at, resolve, search, with_email};
+pub use switch::address_book;
+pub use user::{ContactAbility, ContactLink, ContactsMessage, ContactsUser};
 pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
 pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
+
+/// The address book's routes, answered as JSON.
+///
+/// Mount them among the application's web routes, under the prefix it chooses; they answer under `/contacts`:
+///
+/// | Method | Path | Ability | Answer |
+/// |---|---|---|---|
+/// | `GET` | `/contacts` | `View` | a page of contacts found by `q`, of `kind` (`individual` or `org`), each with its links |
+/// | `POST` | `/contacts` | `Create` | `201` with the contact and its possible duplicates |
+/// | `GET` | `/contacts/{contact}` | `View` | the contact with its links; a merged key shows the contact it went into |
+/// | `PUT` | `/contacts/{contact}` | `Update` | the changed contact |
+/// | `DELETE` | `/contacts/{contact}` | `Delete` | `204` |
+/// | `POST` | `/contacts/{contact}/merges` | `Merge` | the contact after `from` went into it |
+/// | `GET` | `/contacts/{contact}/people` | `View` | a page of an organization's people |
+/// | `PUT` | `/contacts/{contact}/people/{person}` | `Update` | the person's place at the organization |
+/// | `DELETE` | `/contacts/{contact}/people/{person}` | `Update` | `204` |
+///
+/// A change of a contact names the `version` it was made on, and a merge the `from_version` of the contact that goes;
+/// when either changed since, the route answers `409` with `message` and the contact as it is now under `current`.
+/// Before anything else, a route answers `404` while the address book is [switched off](address_book), turns a guest
+/// away as the framework's `Authenticate` does, and answers `403` to someone who may not do what it does, as
+/// [`ContactsUser::may`] says; then `404` for a contact that isn't there, and only then `422` for input that doesn't
+/// pass. A body may be at most 256 KiB.
+///
+/// ```ignore
+/// routing.web(|route| {
+///     route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
+/// });
+/// ```
+pub fn routes<U: ContactsUser>(route: &mut Router) {
+    use ContactAbility::{Create, Delete, Merge, Update, View};
+    use http::{Allows, contacts, merges, people};
+
+    route
+        .prefix("/contacts")
+        .middleware(switch::while_switched_on())
+        .middleware(Authenticate)
+        .middleware(LimitBody::bytes(http::BODY_LIMIT))
+        .group(|route| {
+            route.get("", contacts::index::<U>).middleware(Allows::<U>::to(View));
+            route.post("", contacts::store).middleware(Allows::<U>::to(Create));
+            route
+                .get("/{contact}", contacts::show::<U>)
+                .middleware(Allows::<U>::to(View));
+            route
+                .put("/{contact}", contacts::update::<U>)
+                .middleware(Allows::<U>::to(Update));
+            route
+                .delete("/{contact}", contacts::destroy::<U>)
+                .middleware(Allows::<U>::to(Delete));
+            route
+                .post("/{contact}/merges", merges::store::<U>)
+                .middleware(Allows::<U>::to(Merge));
+            route
+                .get("/{contact}/people", people::index)
+                .middleware(Allows::<U>::to(View));
+            route
+                .put("/{contact}/people/{person}", people::update)
+                .middleware(Allows::<U>::to(Update));
+            route
+                .delete("/{contact}/people/{person}", people::destroy)
+                .middleware(Allows::<U>::to(Update));
+        });
+}

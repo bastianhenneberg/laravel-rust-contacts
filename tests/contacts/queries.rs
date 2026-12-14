@@ -1,12 +1,13 @@
 //! How many queries reading takes, and in which order writing runs them.
 
-use laravel::db::Driver;
+use laravel::db::{self, Driver, values};
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    WrittenAffiliation, WrittenContact, affiliate, delete, find_many, merge, search, unaffiliate, update,
+    ContactAbility, ContactId, PER_PAGE, WrittenAffiliation, WrittenContact, affiliate, delete, find_many, merge,
+    search, unaffiliate, update,
 };
 
-use crate::common::{self, ada, added, email, organization, person, recording};
+use crate::common::{self, User, ada, added, email, organization, person, recording};
 
 #[laravel::test(app = common::create_app)]
 async fn many_contacts_take_one_query_per_table(_app: Application) -> laravel::Result<()> {
@@ -163,5 +164,70 @@ async fn a_merge_takes_a_fixed_number_of_statements(_app: Application) -> larave
     let statements = statements.lock().unwrap();
     let sqlite = usize::from(statements[0].0 == Driver::Sqlite) * 2;
     assert_eq!(statements.len(), MERGE_STATEMENTS + sqlite, "{statements:#?}");
+    Ok(())
+}
+
+/// The statements of a request of `user` to `path`, as JSON.
+async fn statements_of(app: &Application, user: &User, path: &str) -> Vec<(Driver, String)> {
+    let statements = recording();
+    app.get(path)
+        .header("accept", "application/json")
+        .acting_as(user)
+        .await
+        .assert_ok();
+    statements.lock().unwrap().clone()
+}
+
+/// `count` people of the organization `Engines`, each a customer with two email addresses, two phone numbers and an
+/// address.
+async fn customers_at_engines(count: u64) -> laravel::Result<ContactId> {
+    let engines = added(organization("Engines")).await?;
+    for index in 0..count {
+        let someone = added(WrittenContact {
+            emails: vec![
+                email(&format!("ada{index}@example.com")),
+                email(&format!("ada{index}@example.org")),
+            ],
+            ..ada()
+        })
+        .await?;
+        db::table("customers")
+            .insert(values! { contact_id: someone.id })
+            .await?;
+        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+    }
+    Ok(engines.id)
+}
+
+/// How many contacts there are, the page of them, their five lists, how many people each organization has, and the
+/// application's links: as many for a full page as for a short one. The tests' account is signed in without a query.
+const LIST_STATEMENTS: usize = 9;
+
+#[laravel::test(app = common::create_app)]
+async fn the_list_takes_as_many_queries_for_a_full_page_as_for_one_contact(app: Application) -> laravel::Result<()> {
+    let user = User::may_do(&[ContactAbility::View]).await?;
+    Box::pin(customers_at_engines(1)).await?;
+    let short = statements_of(&app, &user, "/crm/contacts").await;
+    Box::pin(customers_at_engines(PER_PAGE)).await?;
+
+    let full = statements_of(&app, &user, "/crm/contacts").await;
+
+    assert_eq!(short.len(), LIST_STATEMENTS, "{short:#?}");
+    assert_eq!(full.len(), LIST_STATEMENTS, "{full:#?}");
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_contact_and_an_organizations_people_take_a_fixed_number_of_queries(app: Application) -> laravel::Result<()> {
+    let user = User::may_do(&[ContactAbility::View]).await?;
+    let engines = Box::pin(customers_at_engines(PER_PAGE + 1)).await?;
+
+    let shown = statements_of(&app, &user, &format!("/crm/contacts/{engines}")).await;
+    let people = statements_of(&app, &user, &format!("/crm/contacts/{engines}/people")).await;
+
+    // The contact, its five lists, how many people it has, and the application's links.
+    assert_eq!(shown.len(), 8, "{shown:#?}");
+    // The contact the path names, how many people it has, and the page of them.
+    assert_eq!(people.len(), 3, "{people:#?}");
     Ok(())
 }

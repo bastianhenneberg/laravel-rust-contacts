@@ -228,6 +228,8 @@ fn in_name_order(query: Builder<Contact>) -> Builder<Contact> {
 /// The people of the organization `organization`, a page at a time, in its order: a contact read comes only with the
 /// first [`PEOPLE_LOADED`].
 ///
+/// For a person, who has no people, or a key without a contact, the page is empty.
+///
 /// ```no_run
 /// use laravel_rust_contacts::{ContactId, people_at};
 ///

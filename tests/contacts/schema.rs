@@ -76,7 +76,7 @@ async fn an_entry_row_keeps_to_its_kinds_and_positions(_app: Application) -> lar
 }
 
 #[laravel::test(app = common::create_app)]
-async fn the_columns_rows_are_found_by_have_indexes(_app: Application) -> laravel::Result<()> {
+async fn the_columns_that_find_rows_are_indexed(_app: Application) -> laravel::Result<()> {
     let connection = db::default_connection()?;
     for (table, columns) in [
         ("contact_affiliations", &["person_id", "organization_id"][..]),

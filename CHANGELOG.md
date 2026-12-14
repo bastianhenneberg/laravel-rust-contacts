@@ -36,3 +36,13 @@ All notable changes to this crate are documented here. The format follows
   `MergingContacts` lets the application point its rows to the contact that stays, or refuse with `MergeRefused`
   (`409`), before anything is written; `ContactsMerged` tells it afterwards. The table `contact_merges` keeps the keys
   of merged contacts: `find`, `find_many` and the new `resolve` follow them.
+- `routes::<User>`: the address book as JSON under `/contacts`, to list and search, show, add, change, delete and
+  merge contacts and to place people at organizations, 25 to a page in a fixed order. Each route asks the application's
+  `ContactsUser` whether the user `may` do the `ContactAbility` before it reads the contact or the input (`403`), then
+  answers `404` for a contact that isn't there and only then `422`; a change on an older version answers `409` with
+  the contact as it is now, a refusal of the application `409` with its reason. A body may be at most 256 KiB.
+- `ContactsUser::links`, what the application shows beside each contact, asked once for a page, and
+  `ContactsUser::translate` for the package's messages in the user's language.
+- The feature flag `contacts` (`address_book`) switches the routes off and on, also with `contacts:disable` and
+  `contacts:enable`; `contacts:delete` and `contacts:merge` name the contacts and ask before they write, or not with
+  `--force`, and the application's listeners may refuse them as on the routes.

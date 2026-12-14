@@ -6,6 +6,7 @@ use std::fmt;
 use laravel::db::{self, Builder, Driver, Values, col, values};
 use laravel::errors::Status;
 use laravel::validation::InvalidInput;
+use serde::Serialize;
 
 use crate::events::{ContactCreated, ContactDeleted, ContactUpdated, DeletingContact};
 use crate::messages::{CONTACT_CHANGED, KIND_KEPT_WHILE_AFFILIATED};
@@ -30,7 +31,7 @@ pub struct Created {
 }
 
 /// Another contact that shares an email address or a phone number with one just added.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct PossibleDuplicate {
     /// The other contact.
@@ -41,8 +42,9 @@ pub struct PossibleDuplicate {
     pub shares: Shared,
 }
 
-/// What two contacts have in common.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What two contacts have in common: in JSON `{"email_address": …}` or `{"phone_number": …}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Shared {
     /// An email address, in any case.

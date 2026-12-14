@@ -4,7 +4,7 @@ use laravel::event;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, AffiliationChanged, Contact, ContactId,
-    KIND_KEPT_WHILE_AFFILIATED, PEOPLE_LOADED, Seen, WrittenAffiliation, affiliate, delete, find, people_at,
+    KIND_KEPT_WHILE_AFFILIATED, PEOPLE_LOADED, Seen, WrittenAffiliation, affiliate, delete, find, find_many, people_at,
     unaffiliate, update,
 };
 
@@ -253,27 +253,48 @@ async fn a_blank_function_is_no_function(_app: Application) -> laravel::Result<(
 }
 
 #[laravel::test(app = common::create_app)]
-async fn an_organization_comes_with_its_first_people_and_how_many_it_has(_app: Application) -> laravel::Result<()> {
-    let engines = added(organization("Analytical Engines Ltd")).await?;
-    let names: Vec<String> = (0..=PEOPLE_LOADED).map(|index| format!("Ada{index}")).collect();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let everyone = people(&names).await?;
-    for someone in &everyone {
-        affiliate(someone.id, engines.id, WrittenAffiliation::default()).await?;
+async fn each_organization_comes_with_its_first_people_and_how_many_it_has(_app: Application) -> laravel::Result<()> {
+    let mut organizations = Vec::new();
+    for (name, family) in [
+        ("Analytical Engines Ltd", "Lovelace"),
+        ("Difference Engines Ltd", "Babbage"),
+    ] {
+        let organization = added(organization(name)).await?;
+        let mut everyone = Vec::new();
+        for index in 0..=PEOPLE_LOADED {
+            let someone = added(person(&format!("Ada{index}"), family)).await?;
+            affiliate(someone.id, organization.id, WrittenAffiliation::default()).await?;
+            everyone.push(someone.id);
+        }
+        organizations.push((organization.id, everyone));
     }
+    let keys: Vec<ContactId> = organizations.iter().map(|(organization, _)| *organization).collect();
 
-    let read = find(engines.id).await?.unwrap();
+    let read = find_many(&keys).await?;
 
-    let (first, last) = everyone.split_at(everyone.len() - 1);
-    let first: Vec<ContactId> = first.iter().map(|someone| someone.id).collect();
-    assert_eq!(
-        read.people.iter().map(|place| place.person_id).collect::<Vec<_>>(),
-        first
-    );
-    assert_eq!(read.people.count(), PEOPLE_LOADED + 1);
-    let last_page = people_at(engines.id).page(2).paginate(PEOPLE_LOADED).await?;
-    let on_it: Vec<ContactId> = last_page.items().iter().map(|place| place.person_id).collect();
-    assert_eq!(on_it, [last[0].id]);
-    assert_eq!(last_page.total(), PEOPLE_LOADED + 1);
+    for (organization, everyone) in &organizations {
+        let (first, last) = everyone.split_at(everyone.len() - 1);
+        let people = &read[organization].people;
+        assert_eq!(people.iter().map(|place| place.person_id).collect::<Vec<_>>(), first);
+        assert_eq!(people.count(), PEOPLE_LOADED + 1);
+        let last_page = people_at(*organization).page(2).paginate(PEOPLE_LOADED).await?;
+        let on_it: Vec<ContactId> = last_page.items().iter().map(|place| place.person_id).collect();
+        assert_eq!(on_it, last);
+        assert_eq!(last_page.total(), PEOPLE_LOADED + 1);
+    }
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_person_and_a_missing_key_have_no_people(_app: Application) -> laravel::Result<()> {
+    let ada = added(person("Ada", "Lovelace")).await?;
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    affiliate(ada.id, engines.id, WrittenAffiliation::default()).await?;
+
+    for key in [ada.id, ContactId::new(999_999)] {
+        let page = people_at(key).paginate(10).await?;
+        assert_eq!(page.items(), []);
+        assert_eq!(page.total(), 0);
+    }
     Ok(())
 }

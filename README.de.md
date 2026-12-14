@@ -6,8 +6,8 @@ Telefonnummern und Anschriften, in der eigenen Datenbank der Anwendung.
 Dies ist ein Community-Paket. Es wird nicht von Laravel gemacht, gepflegt oder empfohlen. English: [README.md](README.md)
 
 **In Entwicklung.** Es ist noch nichts veröffentlicht. Bisher enthält die Crate die Werte eines Kontakts, seine
-Tabellen und das Anlegen, Ändern, Löschen, Lesen und Suchen von Kontakten; Zusammenführen, Seiten und MCP-Werkzeuge
-folgen. Sicherheitslücken bitte melden, wie in
+Tabellen, das Anlegen, Ändern, Löschen, Lesen, Suchen und Zusammenführen von Kontakten sowie ihre JSON-Routen und
+Konsolenbefehle; Seiten und MCP-Werkzeuge folgen. Sicherheitslücken bitte melden, wie in
 [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md) beschrieben.
 
 ## Die Werte eines Kontakts
@@ -86,7 +86,8 @@ behält seine Art, und `update` lehnt den Wechsel unter `kind` ab. `affiliate` u
 Kontakte, den kleineren Schlüssel zuerst, und lassen ihre Versionen, wie sie sind: Ein Platz gehört nicht zum
 Formular eines Kontakts. `AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher. Ein gelesener
 Kontakt bringt die ersten 50 Personen eines Unternehmens mit (`PEOPLE_LOADED`) und `people.count()`, wie viele es hat;
-`people_at(organization).paginate(per_page)` liest sie alle, eine Seite nach der anderen.
+`people_at(organization).paginate(per_page)` liest sie alle, eine Seite nach der anderen, und gibt für eine Person
+oder einen Schlüssel ohne Kontakt eine leere Seite.
 
 ### Zusammenführen
 
@@ -109,6 +110,81 @@ Eine Anwendung zeigt auf einen Kontakt, nie auf einen Eintrag seiner Listen: `up
 gespeicherte `delivery_address_id` zeigte nach dem nächsten ins Leere.
 
 Kontakte nur über diese Funktionen schreiben: Sie pflegen die Spalten, aus denen Suche und Reihenfolge lesen.
+
+## Wer was darf
+
+Das Paket kennt keine Rollen. Es fragt den Benutzertyp der Anwendung, der `ContactsUser` umsetzt, bei jeder Anfrage,
+bevor es eine Eingabe liest:
+
+```rust
+impl ContactsUser for User {
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let permission = match ability {
+            ContactAbility::View => &VIEW_CONTACTS,
+            ContactAbility::Create => &CREATE_CONTACTS,
+            ContactAbility::Update => &UPDATE_CONTACTS,
+            ContactAbility::Delete => &DELETE_CONTACTS,
+            ContactAbility::Merge => &MERGE_CONTACTS,
+            _ => return Ok(false),
+        };
+        self.has_permission(permission).await
+    }
+}
+```
+
+Mit laravel-rust-permissions beantwortet das eine Gruppe `contacts` mit `contacts.view`, `contacts.create`,
+`contacts.update`, `contacts.delete` und `contacts.merge`. Wer `View` darf, sieht alle Kontakte. Zwei weitere Methoden
+haben eine Vorgabe:
+
+- `links(&ids)`: was die Anwendung neben jedem Kontakt zeigt, etwa „Kunde K-10023“ mit dem Weg zum Kunden, als
+  `ContactLink::new(label, href)`. Einmal für eine ganze Seite gefragt, also mit einer Abfrage je Art von Link
+  antworten; sie hängt davon ab, wer fragt, also einen Link nur dem zeigen, der ihm folgen darf. Vorgabe: keine.
+- `translate(message)`: eine `ContactsMessage` aus `MESSAGES`, nach ihrem `name`, in der Sprache des Benutzers;
+  Vorgabe Englisch. Validierungsfehler übersetzt die Anwendung unter denselben Namen, wie ihre eigenen.
+
+## Die Routen
+
+`routes::<User>` antwortet mit JSON unter `/contacts`, unter dem Präfix, unter dem die Anwendung sie einhängt:
+
+```rust
+routing.web(|route| {
+    route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
+});
+```
+
+| Methode | Pfad | Recht | Antwort |
+|---|---|---|---|
+| `GET` | `/contacts` | `View` | die Kontakte zu `q`, der Art `kind` (`individual` oder `org`), 25 je Seite (`page`), jeder mit seinen `links` |
+| `POST` | `/contacts` | `Create` | `201` mit `contact` und `possible_duplicates` |
+| `GET` | `/contacts/{contact}` | `View` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
+| `PUT` | `/contacts/{contact}` | `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |
+| `DELETE` | `/contacts/{contact}` | `Delete` | `204`; der Body nennt die `version` |
+| `POST` | `/contacts/{contact}/merges` | `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
+| `GET` | `/contacts/{contact}/people` | `View` | die Personen eines Unternehmens, 25 je Seite; keine bei einer Person |
+| `PUT` | `/contacts/{contact}/people/{person}` | `Update` | der Platz der Person im Unternehmen, aus einer `WrittenAffiliation` |
+| `DELETE` | `/contacts/{contact}/people/{person}` | `Update` | `204` |
+
+Jede Route antwortet in derselben Reihenfolge: `404`, solange das Adressbuch ausgeschaltet ist, ein Gast abgewiesen wie
+von `Authenticate` des Frameworks, `403` für jemanden, der nicht darf, `404` für einen Kontakt, den es nicht gibt, und
+erst dann `422` mit jeder Meldung unter ihrem Feld. Eine Änderung auf einer älteren Version antwortet `409` mit
+`message` und dem Kontakt, wie er jetzt ist, unter `current`; eine Absage der Anwendung, etwa `DeletionRefused`, `409`
+mit ihrem Grund. Ein Body darf höchstens 256 KiB groß sein.
+
+## Konsole
+
+| Befehl | Was er tut |
+|---|---|
+| `contacts:enable`, `contacts:disable` | Schaltet die Routen ein oder aus |
+| `contacts:delete {id}` | Löscht einen Kontakt, nachdem er ihn genannt und gefragt hat; `--force` ohne Frage |
+| `contacts:merge {from} {into}` | Führt `from` in `into` zusammen, nachdem er beide genannt und gefragt hat; `--force` ohne Frage |
+
+Sie handeln als Betreiber, über dieselben Funktionen wie die Routen: Die Listener der Anwendung erfahren von jeder
+Änderung und können sie ablehnen, was der Befehl sagt.
+
+## Der Schalter
+
+Die Routen des Adressbuchs haben einen Schalter, das Feature-Flag `contacts` (`address_book`), an, bis es
+ausgeschaltet wird. Aus antwortet jede Route `404`; die Kontakte bleiben, und die Funktionen oben arbeiten trotzdem.
 
 ## Grenzen
 
