@@ -34,8 +34,6 @@ name an application translates it by.
   another address.
 - `PhoneNumber` reads digits in ASCII only: full-width digits (`０４０`) and Arabic-Indic digits (`٠٤٠`), which
   libphonenumber itself reads, are refused by phonenumber 0.3.10.
-- An extension written as RFC 3966 does, `;ext=12`, is read only after a grouped number, as
-  `tel:+1-650-253-0000;ext=12`; written as `ext. 12` or `x 12` it is read after any number.
 - The first phone number read loads libphonenumber's metadata, which takes about 100 ms; every one after it takes
   microseconds.
 

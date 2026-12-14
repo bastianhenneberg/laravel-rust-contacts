@@ -44,7 +44,7 @@ impl PhoneNumber {
     /// - [`ParseError::PhoneNumberWithoutCountry`] for a number without its country code when `default_country` has
     ///   no numbering plan of its own, such as Antarctica (`AQ`).
     pub fn parse(text: &str, default_country: CountryCode) -> Result<Self, ParseError> {
-        let text = trimmed(text)?;
+        let text = &readable(text)?;
         let mut numbers = Vec::new();
         let mut first_error = None;
         for reading in readings(text, default_country) {
@@ -69,14 +69,14 @@ impl PhoneNumber {
     }
 
     /// Reads a number written with its country code, as `+49 40 123456` or as the `tel:` URI of RFC 3966 that
-    /// serde writes, `tel:+49-40-123456`.
+    /// serde writes, `tel:+4940123456;ext=12`, grouped or not.
     ///
     /// # Errors
     ///
     /// - [`ParseError::PhoneNumberWithoutCountry`] for a number that doesn't start with `+` or `tel:+`.
     /// - [`ParseError::PhoneNumber`] for text that isn't a phone number in use, as with [`PhoneNumber::parse`].
     pub fn parse_international(text: &str) -> Result<Self, ParseError> {
-        let text = trimmed(text)?;
+        let text = &readable(text)?;
         if !(text.starts_with('+') || text.starts_with("tel:+")) {
             return Err(ParseError::PhoneNumberWithoutCountry);
         }
@@ -93,10 +93,13 @@ impl PhoneNumber {
         }
 
         Ok(Self {
-            e164,
             extension: number.extension().map(ToString::to_string),
             display: number.format().mode(Mode::International).to_string(),
-            uri: number.format().mode(Mode::Rfc3966).to_string(),
+            uri: match number.extension() {
+                Some(extension) => format!("tel:{e164};ext={extension}"),
+                None => format!("tel:{e164}"),
+            },
+            e164,
         })
     }
 
@@ -122,8 +125,8 @@ impl PhoneNumber {
         &self.display
     }
 
-    /// The number as a `tel:` URI of RFC 3966, grouped and with its extension: `tel:+49-40-123456`,
-    /// `tel:+1-650-253-0000;ext=12`.
+    /// The number as a `tel:` URI of RFC 3966, in E.164 form and with its extension: `tel:+4940123456`,
+    /// `tel:+16502530000;ext=12`. Without separators it stays the same when the metadata groups a number otherwise.
     #[must_use]
     pub fn uri(&self) -> &str {
         &self.uri
@@ -138,13 +141,20 @@ fn numbering_plan(default_country: CountryCode) -> Result<country::Id, ParseErro
     Ok(plan)
 }
 
-/// The text without the spaces around it, unless it is longer than any phone number written by hand.
-fn trimmed(text: &str) -> Result<&str, ParseError> {
+/// The text without the spaces around it, unless it is longer than any phone number written by hand. An extension
+/// written as RFC 3966 does, `;ext=12`, is written ` ext. 12`: phonenumber 0.3.10 reads the first only after a
+/// grouped number, `tel:+1-650-253-0000;ext=12`, and the second after any.
+fn readable(text: &str) -> Result<String, ParseError> {
     let text = text.trim();
     if text.chars().count() > LONGEST_INPUT {
         return Err(ParseError::PhoneNumber);
     }
-    Ok(text)
+    match text.split_once(";ext=") {
+        Some((number, extension)) if extension.starts_with(|character: char| character.is_ascii_digit()) => {
+            Ok(format!("{number} ext. {extension}"))
+        }
+        _ => Ok(text.to_owned()),
+    }
 }
 
 /// One way to read a number: in the default country's numbering plan, or after a `+`.
@@ -541,27 +551,29 @@ mod tests {
 
     #[test]
     fn the_limits_the_readme_names_hold() {
-        for text in [
-            "\u{ff10}\u{ff14}\u{ff10} 123456",
-            "\u{660}\u{664}\u{660} 123456",
-            "+4940123456;ext=12",
-        ] {
+        for text in ["\u{ff10}\u{ff14}\u{ff10} 123456", "\u{660}\u{664}\u{660} 123456"] {
             assert_eq!(
                 PhoneNumber::parse(text, country("DE")),
                 Err(ParseError::PhoneNumber),
                 "{text:?}"
             );
         }
-        assert_eq!(parse("tel:+49-40-123456;ext=12", "DE").extension(), Some("12"));
+        for text in [
+            "tel:+49-40-123456;ext=12",
+            "tel:+4940123456;ext=12",
+            "+4940123456;ext=12",
+        ] {
+            assert_eq!(parse(text, "DE").extension(), Some("12"), "{text:?}");
+        }
         assert_eq!(parse("+4940123456 ext. 12", "DE").extension(), Some("12"));
     }
 
     #[test]
     fn serde_writes_the_tel_uri_and_reads_it_back() {
         for (text, default, json) in [
-            ("040 123456", "DE", "\"tel:+49-40-123456\""),
-            ("+1 650-253-0000 ext. 12", "US", "\"tel:+1-650-253-0000;ext=12\""),
-            ("0039 06 6982 1234", "DE", "\"tel:+39-06-6982-1234\""),
+            ("040 123456", "DE", "\"tel:+4940123456\""),
+            ("+1 650-253-0000 ext. 12", "US", "\"tel:+16502530000;ext=12\""),
+            ("0039 06 6982 1234", "DE", "\"tel:+390669821234\""),
         ] {
             let number = parse(text, default);
             assert_eq!(serde_json::to_string(&number).unwrap(), json, "{text:?}");
