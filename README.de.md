@@ -58,7 +58,10 @@ Jede Änderung läuft in einer Transaktion, die zuerst die Zeile des Kontakts sp
 er jetzt ist. Ein Kontakt, den es nicht gibt, antwortet `404`, bevor seine Eingabe gelesen wird; eine Eingabe, die
 nicht besteht, antwortet `422` mit jeder Meldung unter ihrem Feld, etwa `emails.1.address`. `ContactCreated`,
 `ContactUpdated` und `ContactDeleted` sagen es der Anwendung; ein Listener mit `#[listener(at_dispatch)]` läuft in der
-Transaktion der Änderung, und sein Fehler macht sie rückgängig.
+Transaktion der Änderung, und sein Fehler macht sie rückgängig. Wer ein Löschen absagen will, etwa weil der Kontakt
+noch Kunde ist, hört auf `DeletingContact`: Es kommt, bevor etwas gelöscht wird, und der Fehler eines Listeners, etwa
+`DeletionRefused::because("…")` (`409`), lässt den Kontakt stehen. Eine Tabelle der Anwendung, die mit
+`ON DELETE RESTRICT` auf Kontakte zeigt, bleibt das Netz darunter.
 
 Eine Suche übergeht Groß- und Kleinschreibung und Akzente und liest `ß` als `ss`: `muller` und `mueller` finden
 `Müller`. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit der

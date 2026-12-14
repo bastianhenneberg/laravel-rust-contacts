@@ -1,11 +1,12 @@
+use laravel::db::{self, col, values};
 use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     AddressKind, CONTACT_CHANGED, ContactCreated, ContactDeleted, ContactId, ContactKind, ContactUpdated,
-    ContactsServiceProvider, CountryCode, EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, EmailKind,
-    ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
-    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PhoneKind, PossibleDuplicate,
-    Shared, Stale, WrittenContact, create, delete, find, update,
+    ContactsServiceProvider, CountryCode, DeletingContact, DeletionRefused, EMAIL_ADDRESS_INVALID,
+    EMAIL_ADDRESS_LISTED_TWICE, EmailKind, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
+    PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PhoneKind,
+    PossibleDuplicate, Shared, Stale, WrittenContact, create, delete, find, update,
 };
 
 use crate::common::{self, ada, added, address, count, email, field_errors, organization, person, phone};
@@ -350,27 +351,64 @@ async fn deleting_an_old_version_is_refused(_app: Application) -> laravel::Resul
     Ok(())
 }
 
-/// An application whose listener refuses every deletion, as one that still points at the contact would.
-fn refusing_deletions() -> Application {
+/// An application whose customers point at contacts: it refuses to delete a contact that is a customer, before the
+/// database would.
+fn keeping_customers() -> Application {
     common::configure()
         .with_events(|events, _| {
-            events.listen_at_dispatch(async |_: Event<ContactDeleted>| -> laravel::Result<()> {
-                Err(laravel::Error::new(
-                    409,
-                    std::io::Error::other("the contact is a customer"),
-                ))
+            events.listen(async |deleting: Event<DeletingContact>| -> laravel::Result<()> {
+                let id = deleting.contact.id;
+                if db::table("customers").filter(col("contact_id").eq(id)).exists().await? {
+                    return Err(DeletionRefused::because("The contact is a customer.").into());
+                }
+                Ok(())
             });
         })
         .create()
 }
 
-#[laravel::test(app = refusing_deletions)]
-async fn a_listener_in_the_transaction_that_fails_undoes_the_change(_app: Application) -> laravel::Result<()> {
+#[laravel::test(app = keeping_customers)]
+async fn the_application_refuses_a_deletion_before_anything_is_deleted(_app: Application) -> laravel::Result<()> {
+    let customer = added(ada()).await?;
+    let other = added(person("Grace", "Hopper")).await?;
+    db::table("customers")
+        .insert(values! { contact_id: customer.id })
+        .await?;
+    let events = event::fake().only::<ContactDeleted>();
+
+    let error = delete(customer.id, customer.version).await.unwrap_err();
+
+    assert_eq!(error.status(), StatusCode::CONFLICT);
+    assert_eq!(error.to_string(), "The contact is a customer.");
+    assert!(error.downcast_ref::<DeletionRefused>().is_some());
+    assert_eq!(find(customer.id).await?, Some(customer));
+    assert_eq!(count("contact_emails").await?, 2);
+    events.assert_nothing_dispatched();
+
+    delete(other.id, other.version).await?;
+    assert_eq!(find(other.id).await?, None);
+    events.assert_dispatched_times::<ContactDeleted>(1);
+    Ok(())
+}
+
+/// An application whose audit log fails to write the deletion's entry.
+fn failing_audit() -> Application {
+    common::configure()
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<ContactDeleted>| -> laravel::Result<()> {
+                Err(laravel::Error::new(500, std::io::Error::other("the audit log is full")))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = failing_audit)]
+async fn a_listener_in_the_transaction_that_fails_undoes_the_deletion(_app: Application) -> laravel::Result<()> {
     let contact = added(ada()).await?;
 
     let error = delete(contact.id, contact.version).await.unwrap_err();
 
-    assert_eq!(error.status(), StatusCode::CONFLICT);
+    assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(find(contact.id).await?, Some(contact));
     assert_eq!(count("contact_emails").await?, 2);
     Ok(())

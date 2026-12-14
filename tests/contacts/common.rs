@@ -11,9 +11,12 @@ use laravel_rust_contacts::{
     WrittenEmail, WrittenPhone, create,
 };
 
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_migrations(migrations())
         .with_providers(|providers| {
             providers.add(ContactsServiceProvider::new());
         })

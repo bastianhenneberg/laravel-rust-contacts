@@ -19,7 +19,8 @@ All notable changes to this crate are documented here. The format follows
 - `create`, `update` and `delete`, each in one transaction that locks the contact before it reads, checks and writes:
   a change made on an older version is refused with `Stale` (`409`), input that doesn't pass with each message under
   its field (`422`). `create` names other contacts with the same email address or phone number as possible
-  duplicates. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application.
+  duplicates. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application; a listener of
+  `DeletingContact` refuses a deletion before anything is deleted, such as with `DeletionRefused`.
 - `find`, `find_many`, `with_email` and `search`: contacts with their lists in one query per table, and a search that
   ignores case and accents, finds `Müller` by `mueller`, a phone number however it was written, and pages in a fixed
   order.

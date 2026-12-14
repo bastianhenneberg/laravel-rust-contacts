@@ -55,7 +55,10 @@ Each change runs in one transaction that first locks the contact's row, then che
 older version is refused with `Stale`, which answers `409 Conflict` and carries the contact as it is now; a contact that
 isn't there answers `404` before its input is read; input that doesn't pass answers `422` with each message under its
 field, such as `emails.1.address`. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application;
-a listener with `#[listener(at_dispatch)]` runs in the change's transaction, and its error undoes the change.
+a listener with `#[listener(at_dispatch)]` runs in the change's transaction, and its error undoes the change. To refuse
+a deletion, such as of a contact that is still a customer, listen to `DeletingContact`: it comes before anything is
+deleted, and a listener's error, such as `DeletionRefused::because("…")` (`409`), keeps the contact. A table of the
+application that points at contacts with `ON DELETE RESTRICT` stays the net under it.
 
 A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. A word of digits finds a
 phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.

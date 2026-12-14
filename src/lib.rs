@@ -58,7 +58,7 @@ pub use contact::{Contact, ContactId};
 pub use country::CountryCode;
 pub use email::EmailAddress;
 pub use error::ParseError;
-pub use events::{ContactCreated, ContactDeleted, ContactUpdated};
+pub use events::{ContactCreated, ContactDeleted, ContactUpdated, DeletingContact, DeletionRefused};
 pub use kind::ContactKind;
 pub use messages::{
     CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, KIND_UNKNOWN, MESSAGES,

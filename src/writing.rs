@@ -6,7 +6,7 @@ use std::fmt;
 use laravel::db::{self, Values, col, values};
 use laravel::errors::Status;
 
-use crate::events::{ContactCreated, ContactDeleted, ContactUpdated};
+use crate::events::{ContactCreated, ContactDeleted, ContactUpdated, DeletingContact};
 use crate::messages::CONTACT_CHANGED;
 use crate::reading::{loaded, with_channels};
 use crate::settings::Settings;
@@ -149,10 +149,17 @@ pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -
 ///
 /// - `404` when there is no contact `id`.
 /// - [`Stale`] (`409`) when the contact is no longer at `seen_version`: someone changed what is about to be deleted.
+/// - The error a listener of [`DeletingContact`](crate::DeletingContact) answers with, such as
+///   [`DeletionRefused`](crate::DeletionRefused) (`409`).
 /// - The database's error.
 pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
         let contact = locked(id, seen_version).await?;
+        DeletingContact {
+            contact: contact.clone(),
+        }
+        .dispatch()
+        .await?;
         db::table("contacts").filter(col("id").eq(id)).delete().await?;
         ContactDeleted { contact }.dispatch().await?;
         Ok(())
