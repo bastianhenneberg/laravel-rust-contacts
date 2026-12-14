@@ -47,7 +47,7 @@ The country is the one a phone number without its country code belongs to; witho
 | `create(written)` | Adds a `WrittenContact`, and names other contacts with one of its email addresses or phone numbers as `possible_duplicates` |
 | `update(id, seen_version, written)` | Makes the contact what `written` holds, its lists included, when it is still at `seen_version`; the entries of its lists are written anew, with new `id`s |
 | `delete(id, seen_version)` | Deletes the contact with its lists, when it is still at `seen_version` |
-| `find(id)`, `find_many(&ids)` | Reads contacts with their lists: four queries, however many |
+| `find(id)`, `find_many(&ids)` | Reads contacts with their lists: four queries for each thousand keys, however many contacts |
 | `with_email(&address)` | The contacts with an email address, in any case |
 | `search("müller 040").kind(..).page(..).paginate(25)` | A page of the contacts each word of the text is found in |
 

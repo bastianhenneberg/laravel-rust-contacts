@@ -35,18 +35,21 @@ pub async fn find(id: ContactId) -> laravel::Result<Option<Contact>> {
     with_channels().find(id).await
 }
 
-/// The contacts among `ids`, by their keys: for a list of an application that points at contacts, read in four
-/// queries, however many it shows. A key without a contact isn't in the map.
+/// The contacts among `ids`, by their keys; a key without a contact isn't in the map.
+///
+/// For a list of an application that points at contacts: read in four queries for each thousand keys, however many
+/// contacts they hold.
 ///
 /// # Errors
 ///
 /// The database's error.
 pub async fn find_many(ids: &[ContactId]) -> laravel::Result<HashMap<ContactId, Contact>> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
+    let mut found = HashMap::new();
+    for chunk in ids.chunks(KEYS_PER_QUERY) {
+        let contacts: Vec<Contact> = with_channels().filter(Contact::id.is_in(chunk)).get().await?;
+        found.extend(contacts.into_iter().map(|contact| (contact.id, contact)));
     }
-    let contacts: Vec<Contact> = with_channels().filter(Contact::id.is_in(ids)).get().await?;
-    Ok(contacts.into_iter().map(|contact| (contact.id, contact)).collect())
+    Ok(found)
 }
 
 /// The contacts with the email address `address`, in any case: who writes from it. In the order of their names.
@@ -62,6 +65,10 @@ pub async fn with_email(address: &EmailAddress) -> laravel::Result<Vec<Contact>>
         .get()
         .await
 }
+
+/// How many keys one query of [`find_many`] binds: every database limits a statement's parameters, SQLite to
+/// 32,766 and PostgreSQL to 65,535.
+const KEYS_PER_QUERY: usize = 1_000;
 
 /// How many words of a search's text count: each is a condition of its own, so a text of thousands of words would
 /// keep the database busy for seconds.

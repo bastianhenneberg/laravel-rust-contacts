@@ -25,6 +25,19 @@ async fn many_contacts_are_read_by_their_keys(_app: Application) -> laravel::Res
 }
 
 #[laravel::test(app = common::create_app)]
+async fn more_keys_than_a_query_may_bind_are_read_in_pieces(_app: Application) -> laravel::Result<()> {
+    let ada = added(ada()).await?;
+    let mut ids: Vec<_> = (1_000_000..1_070_000).map(ContactId::new).collect();
+    ids.push(ada.id);
+
+    let found = find_many(&ids).await?;
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found.get(&ada.id), Some(&ada));
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
 async fn contacts_are_found_by_an_email_address_in_any_case(_app: Application) -> laravel::Result<()> {
     let ada = added(ada()).await?;
     let ada_again = added(WrittenContact {
