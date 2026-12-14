@@ -310,6 +310,17 @@ async fn the_merge_page_finds_contacts_of_the_same_kind_and_shows_what_both_beco
             url(&format!("/crm/contacts/{}/merges/create?from={}", twin.id, lovelace.id)),
         );
 
+    // The chosen contact comes first, read with the page's two contacts, and the search finds only the others.
+    let byron = added(person("Byron", "Lovelace")).await?;
+    app.get(format!("{page}?search=lovelace&from={}", byron.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("candidates", 2)
+        .equals("candidates.0.id", byron.id)
+        .equals("candidates.1.id", twin.id)
+        .equals("from.id", byron.id);
+
     // An organization can't go into a person, nor a contact into itself, and a key that is none chooses nothing.
     for from in [engines.id.to_string(), lovelace.id.to_string(), "x".to_owned()] {
         app.get(format!("{page}?from={from}"))

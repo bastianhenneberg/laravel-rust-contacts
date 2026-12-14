@@ -95,9 +95,9 @@ mod page {
     use serde::Serialize;
 
     use super::{create, store};
-    use crate::http::contacts::{self, ContactSearch, listed, show};
+    use crate::http::contacts::{self, show};
     use crate::merging::merged;
-    use crate::shown::{Fields, Listed, Preview};
+    use crate::shown::{Fields, Listed, Preview, listed_beside};
     use crate::{Contact, ContactId, ContactsUser, PersonalText};
 
     /// How many contacts the search on the merge page finds: enough to choose from, few enough to read.
@@ -145,7 +145,7 @@ mod page {
         contact: Side,
         /// What the search was for.
         search: String,
-        /// The contacts of the same kind the search found.
+        /// The contact chosen, then the other contacts of the same kind the search found.
         candidates: Vec<Candidate>,
         /// The contact chosen to go into it.
         from: Option<Side>,
@@ -173,16 +173,15 @@ mod page {
         let candidates = if search.trim().is_empty() {
             Vec::new()
         } else {
-            let asked = ContactSearch {
-                search: search.clone(),
-                kind: Some(contact.kind.as_str().to_owned()),
-            };
-            listed(user, &asked, CANDIDATES + 1)
-                .await?
-                .into_items()
+            let chosen = from.as_ref();
+            let others = crate::search(&search)
+                .kind(contact.kind)
+                .except(std::iter::once(id).chain(chosen.map(|from| from.id)));
+            let (found, chosen) =
+                listed_beside(user, &others, CANDIDATES - u64::from(chosen.is_some()), chosen).await?;
+            chosen
                 .into_iter()
-                .filter(|found| found.id != id)
-                .take(usize::try_from(CANDIDATES)?)
+                .chain(found.into_items())
                 .map(|found| {
                     Ok(Candidate {
                         choose: page_of(id, found.id)?,

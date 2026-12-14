@@ -166,6 +166,7 @@ pub fn search(text: &str) -> Search {
         words: words(text, SEARCHED_WORDS, SEARCHED_WORD_LENGTH),
         kind: None,
         page: None,
+        except: Vec::new(),
     }
 }
 
@@ -176,6 +177,7 @@ pub struct Search {
     words: Vec<String>,
     kind: Option<ContactKind>,
     page: Option<u64>,
+    except: Vec<ContactId>,
 }
 
 impl Search {
@@ -188,6 +190,13 @@ impl Search {
     /// The page `page`, counted from 1, instead of the one the request's `page` parameter names.
     pub const fn page(mut self, page: u64) -> Self {
         self.page = Some(page);
+        self
+    }
+
+    /// Without the contacts `ids`.
+    #[cfg(feature = "ui")]
+    pub(crate) fn except(mut self, ids: impl IntoIterator<Item = ContactId>) -> Self {
+        self.except.extend(ids);
         self
     }
 
@@ -215,6 +224,9 @@ impl Search {
     async fn found(&self, query: Builder<Contact>) -> laravel::Result<Builder<Contact>> {
         let settings = laravel::resolve::<Settings>().await?;
         let mut query = query.when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
+        if !self.except.is_empty() {
+            query = query.filter(Contact::id.is_not_in(self.except.as_slice()));
+        }
         for word in &self.words {
             let mut found = contains(word);
             for number in searched_numbers(word, settings.default_country)

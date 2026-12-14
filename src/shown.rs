@@ -62,20 +62,37 @@ pub(crate) async fn listed<U: ContactsUser>(
     search: &Search,
     per_page: u64,
 ) -> laravel::Result<Paginator<Listed>> {
+    Ok(listed_beside(user, search, per_page, None).await?.0)
+}
+
+/// The page [`listed`] gives, and beside it `chosen`, a contact read already, as the list shows it: in the same
+/// queries, without reading it again.
+pub(crate) async fn listed_beside<U: ContactsUser>(
+    user: &U,
+    search: &Search,
+    per_page: u64,
+    chosen: Option<&Contact>,
+) -> laravel::Result<(Paginator<Listed>, Option<Listed>)> {
     let found = search.listed(per_page).await?;
-    let ids: Vec<ContactId> = found.items().iter().map(|contact| contact.id).collect();
+    let ids: Vec<ContactId> = found.items().iter().chain(chosen).map(|contact| contact.id).collect();
     let places: Vec<&Affiliation> = found
         .items()
         .iter()
+        .chain(chosen)
         .flat_map(|contact| contact.organizations.iter())
         .collect();
     let names = names_of(&places).await?;
     let mut links = user.links(&ids).await?;
 
-    Ok(found.map(|contact| {
+    let chosen = chosen.map(|contact| {
+        let links = links.remove(&contact.id).unwrap_or_default();
+        Listed::of(contact.clone(), &names, links)
+    });
+    let found = found.map(|contact| {
         let links = links.remove(&contact.id).unwrap_or_default();
         Listed::of(contact, &names, links)
-    }))
+    });
+    Ok((found, chosen))
 }
 
 /// The names of the contacts at the other end of `places`, in one query however many there are.

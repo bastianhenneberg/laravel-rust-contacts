@@ -278,7 +278,11 @@ async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::
     assert_eq!(edited.len(), 7, "{edited:#?}");
     // The contact that stays as on the form, and the candidates as on the list.
     assert_eq!(finding.len(), 7 + LIST_STATEMENTS, "{finding:#?}");
-    // Both contacts together in the queries of one.
+    // Both contacts together in the queries of one; the candidates leave both out, the chosen one shown as read.
     assert_eq!(merging.len(), 7 + LIST_STATEMENTS, "{merging:#?}");
+    for statements in [&finding, &merging] {
+        let candidates = statements.iter().find(|(_, sql)| sql.contains("limit")).unwrap();
+        assert!(candidates.1.contains("not in"), "{}", candidates.1);
+    }
     Ok(())
 }

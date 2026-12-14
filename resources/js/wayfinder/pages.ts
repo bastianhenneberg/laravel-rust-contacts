@@ -262,7 +262,7 @@ export type VendorContactsMerge = {
     contact: ContactsMergeSide;
     /** What the search was for. */
     search: string;
-    /** The contacts of the same kind the search found. */
+    /** The contact chosen, then the other contacts of the same kind the search found. */
     candidates: Array<ContactsCandidate>;
     /** The contact chosen to go into it. */
     from: ContactsMergeSide | null;
