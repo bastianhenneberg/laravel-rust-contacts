@@ -34,6 +34,11 @@ annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht ei
   sie als andere Adresse erschiene.
 - `PhoneNumber` liest nur ASCII-Ziffern: Ziffern voller Breite (`０４０`) und arabisch-indische Ziffern (`٠٤٠`), die
   libphonenumber selbst liest, lehnt phonenumber 0.3.10 ab.
+- Eine mit `00` gewählte Telefonnummer wird als mehrdeutig abgelehnt, wenn sie zwei verschiedene Nummern in Gebrauch
+  ergibt: Wo die internationale Vorwahl des Standardlands eine Ziffer des Netzbetreibers mitnimmt oder nicht `00`
+  ist, etwa in Kolumbien und Nigeria (`009`), Guyana und der Mongolei (`001`), Hongkong, Thailand, Singapur,
+  Kambodscha, Indonesien, Brasilien, Südkorea oder Taiwan, kann `001 212 …` `+1 212 …` oder `+212 …` sein. Mit `+`
+  geschrieben wird sie gelesen. Anderswo, Europa eingeschlossen, wird so keine Nummer in Gebrauch abgelehnt.
 - Die erste gelesene Telefonnummer lädt die Metadaten von libphonenumber, was etwa 100 ms dauert; jede weitere dauert
   Mikrosekunden.
 

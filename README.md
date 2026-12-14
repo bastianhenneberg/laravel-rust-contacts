@@ -34,6 +34,11 @@ name an application translates it by.
   another address.
 - `PhoneNumber` reads digits in ASCII only: full-width digits (`０４０`) and Arabic-Indic digits (`٠٤٠`), which
   libphonenumber itself reads, are refused by phonenumber 0.3.10.
+- A phone number dialed with `00` is refused as ambiguous when it reads as two different numbers in use: where the
+  default country's international prefix takes a carrier's digit or isn't `00`, as in Colombia and Nigeria (`009`),
+  Guyana and Mongolia (`001`), Hong Kong, Thailand, Singapore, Cambodia, Indonesia, Brazil, South Korea or Taiwan,
+  `001 212 …` can be `+1 212 …` or `+212 …`. Written with `+`, it is read. Elsewhere, Europe included, no number in
+  use is refused this way.
 - The first phone number read loads libphonenumber's metadata, which takes about 100 ms; every one after it takes
   microseconds.
 
