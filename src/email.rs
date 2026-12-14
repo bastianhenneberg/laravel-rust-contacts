@@ -1,8 +1,8 @@
 use std::fmt;
 use std::str::FromStr;
 
-use icu_properties::CodePointMapData;
-use icu_properties::props::{GeneralCategory, Script};
+use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory, Script};
+use icu_properties::{CodePointMapData, CodePointSetData};
 use idna::uts46::{AsciiDenyList, Hyphens, Uts46};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -125,17 +125,23 @@ fn looks_like_ascii(label: &[char]) -> bool {
     unicode_security::skeleton(&label).all(|character| character.is_ascii())
 }
 
+/// U+2800, a Braille cell without dots: a symbol (So) that shows as a space.
+const BLANK_BRAILLE_PATTERN: char = '\u{2800}';
+
 /// Whether a character can't be seen or changes how the text around it is shown: a control character (Unicode's
 /// general category Cc), a format character such as a zero-width space, a byte order mark or a bidi override (Cf),
-/// or a line or paragraph separator (Zl, Zp).
+/// a line or paragraph separator (Zl, Zp), a character Unicode lets a renderer leave out
+/// (`Default_Ignorable_Code_Point`), such as a Hangul filler, a variation selector or the combining grapheme joiner, or the blank Braille pattern.
 fn is_invisible(character: char) -> bool {
-    matches!(
-        CodePointMapData::<GeneralCategory>::new().get(character),
-        GeneralCategory::Control
-            | GeneralCategory::Format
-            | GeneralCategory::LineSeparator
-            | GeneralCategory::ParagraphSeparator
-    )
+    character == BLANK_BRAILLE_PATTERN
+        || CodePointSetData::new::<DefaultIgnorableCodePoint>().contains(character)
+        || matches!(
+            CodePointMapData::<GeneralCategory>::new().get(character),
+            GeneralCategory::Control
+                | GeneralCategory::Format
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator
+        )
 }
 
 /// RFC 5322's local part, as the framework's `email` rule checks it: at most 64 bytes, and letters beyond ASCII
@@ -328,6 +334,11 @@ mod tests {
             "taylor\u{200d}@laravel.com",
             "taylor\u{2066}@laravel.com",
             "taylor\u{ad}@laravel.com",
+            "taylor\u{3164}@laravel.com",
+            "taylor\u{115f}@laravel.com",
+            "taylor\u{34f}@laravel.com",
+            "taylor\u{fe0f}@laravel.com",
+            "taylor\u{2800}@laravel.com",
             &long_local,
             &long_address,
         ] {
