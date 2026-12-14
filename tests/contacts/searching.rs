@@ -148,3 +148,27 @@ async fn pages_follow_each_other_without_gaps_among_equal_names(_app: Applicatio
     assert_eq!(first.total(), 5);
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn only_the_first_ten_words_count(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    assert_eq!(found("jurgen muller j u r g e n m l zzzz").await?, ["Jürgen Müller"]);
+    assert_eq!(found("jurgen muller j u r g e n zzzz l").await?, Vec::<String>::new());
+    let many: Vec<_> = (0..40_000).map(|index| format!("w{index}")).collect();
+    assert_eq!(
+        found(&format!("muller {}", many.join(" "))).await?,
+        Vec::<String>::new()
+    );
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_long_word_is_searched_by_its_first_hundred_characters(_app: Application) -> laravel::Result<()> {
+    added(person("Ada", &"a".repeat(110))).await?;
+
+    assert_eq!(found(&"a".repeat(200)).await?.len(), 1);
+    assert_eq!(found(&format!("{}b", "a".repeat(100))).await?.len(), 1);
+    assert_eq!(found(&format!("{}b", "a".repeat(99))).await?.len(), 0);
+    Ok(())
+}

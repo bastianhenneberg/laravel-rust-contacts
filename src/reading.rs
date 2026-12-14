@@ -63,12 +63,20 @@ pub async fn with_email(address: &EmailAddress) -> laravel::Result<Vec<Contact>>
         .await
 }
 
+/// How many words of a search's text count: each is a condition of its own, so a text of thousands of words would
+/// keep the database busy for seconds.
+const SEARCHED_WORDS: usize = 10;
+
+/// How many characters of a word of a search count; a longer one is searched by its beginning.
+const SEARCHED_WORD_LENGTH: usize = 100;
+
 /// A search for contacts by a text of words, such as `müller 040`: a contact is found when each word is part of its
 /// names, of one of its email addresses or of one of its phone numbers.
 ///
-/// Case and accents don't count, `ß` is `ss`, so `muller` and `mueller` find `Müller`. A word of digits finds a phone number
-/// however it was written, also with the default country's trunk prefix: `040 123456` finds `+49 40 123456`. The
-/// contacts come in the order of their folded names, family name first, and among equal names in the order they were
+/// Case and accents don't count, `ß` is `ss`, so `muller` and `mueller` find `Müller`. A word of digits finds a phone
+/// number however it was written, also with the default country's trunk prefix: `040 123456` finds `+49 40 123456`.
+/// Only the first ten words of the text count, each with its first hundred characters. The contacts come in the order
+/// of their folded names, family name first, and among equal names in the order they were
 /// added, so that no page repeats or skips one.
 ///
 /// ```ignore
@@ -76,7 +84,7 @@ pub async fn with_email(address: &EmailAddress) -> laravel::Result<Vec<Contact>>
 /// ```
 pub fn search(text: &str) -> Search {
     Search {
-        words: words(text),
+        words: words(text, SEARCHED_WORDS, SEARCHED_WORD_LENGTH),
         kind: None,
         page: None,
     }

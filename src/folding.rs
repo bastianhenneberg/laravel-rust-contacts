@@ -44,12 +44,17 @@ pub(crate) fn fold_umlauts(text: &str) -> Option<String> {
     changed.then(|| fold(&spelled))
 }
 
-/// The folded words of a text, each at most once, in the order they first appear.
-pub(crate) fn words(text: &str) -> Vec<String> {
+/// The first `count` folded words of a text, each at most once and cut to `length` characters, in the order they first
+/// appear: what a search looks for, whatever its text holds.
+pub(crate) fn words(text: &str, count: usize, length: usize) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for word in fold(text).split_whitespace() {
-        if !words.iter().any(|seen| seen == word) {
-            words.push(word.to_owned());
+        if words.len() == count {
+            break;
+        }
+        let word: String = word.chars().take(length).collect();
+        if !words.contains(&word) {
+            words.push(word);
         }
     }
     words
@@ -105,8 +110,15 @@ mod tests {
 
     #[test]
     fn words_are_folded_and_counted_once() {
-        assert_eq!(words("  Müller  040 müller "), ["muller", "040"]);
-        assert_eq!(words(" \t "), Vec::<String>::new());
-        assert_eq!(words("%_"), Vec::<String>::new());
+        assert_eq!(words("  Müller  040 müller ", 10, 100), ["muller", "040"]);
+        assert_eq!(words(" \t ", 10, 100), Vec::<String>::new());
+        assert_eq!(words("%_", 10, 100), Vec::<String>::new());
+    }
+
+    #[test]
+    fn words_keep_to_their_count_and_length() {
+        assert_eq!(words("a b a c d", 3, 100), ["a", "b", "c"]);
+        assert_eq!(words("Müllerstraße kurz", 10, 6), ["muller", "kurz"]);
+        assert_eq!(words("abcdef abcxyz", 10, 3), ["abc"]);
     }
 }

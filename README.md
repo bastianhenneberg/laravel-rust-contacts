@@ -60,7 +60,8 @@ a deletion, such as of a contact that is still a customer, listen to `DeletingCo
 deleted, and a listener's error, such as `DeletionRefused::because("…")` (`409`), keeps the contact. A table of the
 application that points at contacts with `ON DELETE RESTRICT` stays the net under it.
 
-A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. A word of digits finds a
+A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. Only the first ten
+words of its text count, each with its first hundred characters, so that no text keeps the database busy. A word of digits finds a
 phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.
 Contacts come in the order of their names, family name first, and among equal names in the order they were added.
 

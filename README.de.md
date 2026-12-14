@@ -64,7 +64,8 @@ noch Kunde ist, hört auf `DeletingContact`: Es kommt, bevor etwas gelöscht wir
 `ON DELETE RESTRICT` auf Kontakte zeigt, bleibt das Netz darunter.
 
 Eine Suche übergeht Groß- und Kleinschreibung und Akzente und liest `ß` als `ss`: `muller` und `mueller` finden
-`Müller`. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit der
+`Müller`. Nur die ersten zehn Wörter ihres Texts zählen, jedes mit seinen ersten hundert Zeichen, damit kein Text die
+Datenbank lange beschäftigt. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit der
 Verkehrsausscheidungsziffer des Standardlands: `040 123` findet `+49 40 123456`. Die Kontakte kommen in der Reihenfolge
 ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie angelegt wurden.
 
