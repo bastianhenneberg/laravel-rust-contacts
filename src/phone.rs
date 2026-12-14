@@ -44,10 +44,7 @@ impl PhoneNumber {
     /// - [`ParseError::PhoneNumberWithoutCountry`] for a number without its country code when `default_country` has
     ///   no numbering plan of its own, such as Antarctica (`AQ`).
     pub fn parse(text: &str, default_country: CountryCode) -> Result<Self, ParseError> {
-        let text = text.trim();
-        if text.chars().count() > LONGEST_INPUT {
-            return Err(ParseError::PhoneNumber);
-        }
+        let text = trimmed(text)?;
         let parsed = if let Some(international) = with_country_code(text, default_country) {
             phonenumber::parse(None, international)
         } else {
@@ -64,10 +61,7 @@ impl PhoneNumber {
     /// - [`ParseError::PhoneNumberWithoutCountry`] for a number that doesn't start with `+` or `tel:+`.
     /// - [`ParseError::PhoneNumber`] for text that isn't a phone number in use, as with [`PhoneNumber::parse`].
     pub fn parse_international(text: &str) -> Result<Self, ParseError> {
-        let text = text.trim();
-        if text.chars().count() > LONGEST_INPUT {
-            return Err(ParseError::PhoneNumber);
-        }
+        let text = trimmed(text)?;
         if !(text.starts_with('+') || text.starts_with("tel:+")) {
             return Err(ParseError::PhoneNumberWithoutCountry);
         }
@@ -129,31 +123,36 @@ fn numbering_plan(default_country: CountryCode) -> Result<country::Id, ParseErro
     Ok(plan)
 }
 
+/// The text without the spaces around it, unless it is longer than any phone number written by hand.
+fn trimmed(text: &str) -> Result<&str, ParseError> {
+    let text = text.trim();
+    if text.chars().count() > LONGEST_INPUT {
+        return Err(ParseError::PhoneNumber);
+    }
+    Ok(text)
+}
+
 /// The number after a `+` when it was written with its country code: as `+39 …`, or after the default country's
 /// international prefix, such as `0039 …` in Germany or `011 39 …` in the United States. Such a number is read
 /// without the default country, because phonenumber 0.3.10 would drop that country's trunk prefix from another
-/// country's number: `0039 06 …` from Germany would become `+39 6 …`.
+/// country's number: `0039 06 …` from Germany would become `+39 6 …`. As libphonenumber does, the number starts at
+/// its first digit or `+`, so `Tel. 0039 …` is one too.
 fn with_country_code(text: &str, default_country: CountryCode) -> Option<String> {
-    if text.starts_with('+') {
-        return Some(text.to_owned());
+    let number = text.trim_start_matches(|character: char| character != '+' && !character.is_ascii_digit());
+    if number.starts_with('+') {
+        return Some(number.to_owned());
     }
-    let mut digits = String::new();
-    let mut digit_starts = Vec::new();
-    for (at, character) in text.char_indices() {
-        if character.is_ascii_digit() {
-            digits.push(character);
-            digit_starts.push(at);
-        } else if !matches!(character, ' ' | '-' | '.' | '/' | '(' | ')') {
-            break;
-        }
-    }
+    let digits: Vec<(usize, char)> = number
+        .char_indices()
+        .filter(|(_, character)| character.is_ascii_digit())
+        .collect();
+    let digits_only: String = digits.iter().map(|(_, digit)| digit).collect();
     let international_prefix = DATABASE.by_id(default_country.as_str())?.international_prefix()?;
-    let prefix = international_prefix.find(&digits).filter(|found| found.start() == 0)?;
-    let country_code_starts = *digit_starts.get(prefix.end())?;
-    if digits[prefix.end()..].starts_with('0') {
-        return None;
-    }
-    Some(format!("+{}", &text[country_code_starts..]))
+    let prefix = international_prefix
+        .find(&digits_only)
+        .filter(|found| found.start() == 0)?;
+    let (country_code_starts, _) = digits.get(prefix.end())?;
+    Some(format!("+{}", &number[*country_code_starts..]))
 }
 
 /// Whether a number's E.164 form is a number in use that reads back as itself. Checking the form rather than the
@@ -281,6 +280,10 @@ mod tests {
             ("(0049) 40 123456", "DE", "+4940123456"),
             ("0049 (0) 40 123456", "DE", "+4940123456"),
             ("00 39 06 6982 1234", "DE", "+390669821234"),
+            ("(0039) 02 1234 5678", "DE", "+390212345678"),
+            ("00-39-02-1234-5678", "DE", "+390212345678"),
+            ("Tel. 0039 02 1234 5678", "DE", "+390212345678"),
+            ("Tel. +39 06 6982 1234", "DE", "+390669821234"),
         ] {
             assert_eq!(parse(text, default).e164(), e164, "{text:?} from {default}");
         }
@@ -317,6 +320,7 @@ mod tests {
     #[test]
     fn a_national_number_starting_with_zeros_isnt_an_international_prefix() {
         assert_eq!(parse("040 123456", "DE").e164(), "+4940123456");
+        assert_eq!(parse("030 1200 4567", "DE").e164(), "+493012004567");
         assert_eq!(
             PhoneNumber::parse("000 123456", country("DE")),
             Err(ParseError::PhoneNumber)
