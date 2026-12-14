@@ -41,10 +41,10 @@ impl EmailAddress {
     /// # Errors
     ///
     /// [`ParseError::EmailAddress`] when the framework's `email` rule would refuse the text: no `@`, a local part
-    /// that RFC 5322 doesn't allow or longer than 64 bytes, a domain that IDNA doesn't allow, a domain ending in a dot, or an address longer
-    /// than 254 characters with its domain in ASCII. Beyond the rule, an address with a character that can't be
-    /// seen or that turns the text around, such as a zero-width space or a right-to-left override, is refused too:
-    /// it would show as another address.
+    /// that RFC 5322 doesn't allow or longer than 64 bytes, a domain that IDNA doesn't allow (a final dot included),
+    /// or an address longer than 254 characters with its domain in ASCII. Beyond the rule, an address with a
+    /// character that can't be seen or that turns the text around, such as a zero-width space or a right-to-left
+    /// override, is refused too: it would show as another address.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let text = text.trim();
         if text.chars().any(is_invisible) {
@@ -57,7 +57,7 @@ impl EmailAddress {
         let ascii_domain = idna::domain_to_ascii_strict(domain)
             .ok()
             .ok_or(ParseError::EmailAddress)?;
-        if ascii_domain.ends_with('.') || local.len() + 1 + ascii_domain.len() > 254 {
+        if local.len() + 1 + ascii_domain.len() > 254 {
             return Err(ParseError::EmailAddress);
         }
         let (shown_domain, _) = Uts46::new().to_user_interface(
@@ -134,7 +134,7 @@ fn is_invisible(character: char) -> bool {
 /// count as ordinary letters (RFC 6531).
 fn is_local_part(local: &str) -> bool {
     let quoted = local.starts_with('"') && local.ends_with('"');
-    if local.len() > 64 || (!quoted && local.chars().any(|c| c.is_whitespace() || matches!(c, '(' | ')'))) {
+    if local.len() > 64 || (!quoted && local.chars().any(char::is_whitespace)) {
         return false;
     }
     let ascii: String = local.chars().map(|c| if c.is_ascii() { c } else { 'a' }).collect();
@@ -237,6 +237,7 @@ mod tests {
             "info@中文域名.cn",
             "info@bücher-2024.de",
             "info@bücher.пример.рф",
+            "info@пр\u{301}имер.рф",
         ] {
             assert_eq!(parse(text).as_str(), text, "{text:?}");
         }
@@ -273,6 +274,8 @@ mod tests {
             "taylor@",
             "@laravel.com",
             "taylor otwell@laravel.com",
+            "taylor\u{a0}otwell@laravel.com",
+            "taylor\u{3000}otwell@laravel.com",
             "taylor(at)@laravel.com",
             "taylor..otwell@laravel.com",
             ".taylor@laravel.com",
@@ -296,6 +299,17 @@ mod tests {
         ] {
             assert_eq!(EmailAddress::parse(text), Err(ParseError::EmailAddress), "{text:?}");
         }
+    }
+
+    #[test]
+    fn an_address_of_254_characters_is_the_longest() {
+        let text = format!("ta@{}.com", vec!["a".repeat(61); 4].join("."));
+        assert_eq!(text.len(), 254);
+        assert_eq!(parse(&text).as_str(), text);
+        assert_eq!(
+            EmailAddress::parse(&text.replacen("ta@", "tay@", 1)),
+            Err(ParseError::EmailAddress)
+        );
     }
 
     #[test]

@@ -395,7 +395,10 @@ mod tests {
             ("٠١٢٣٤٥٦٧٨٩", "EG"),
             ("+49 40 123456;ext=", "DE"),
         ] {
-            assert!(PhoneNumber::parse(text, country(default)).is_err(), "{text:?} from {default}");
+            assert!(
+                PhoneNumber::parse(text, country(default)).is_err(),
+                "{text:?} from {default}"
+            );
         }
     }
 
