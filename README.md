@@ -254,10 +254,12 @@ The table gets the columns, rows, `query`, `pages` and filters (`search` and `se
 the page it leads to carries `flash.toast`, `{ "type": "success", "message": "contacts.toasts.saved" }` and the like;
 `vendor/contacts/toasts.ts` holds the texts, for the place your application shows its toasts. A change made on an older
 version comes back to its form with the conflict under `errors.version`, and one the application refused stays on its
-page with an error toast naming the reason. `menu::<User>()` gives the entry for your navigation while the address
-book is switched on. The pages' wording comes in German and English (`vendor/contacts/i18n`); any text can be
-overridden under the same key in the translations your pages share. Without the feature the crate brings no Inertia
-and no TypeScript; the `typescript` feature alone gives the types `ts_rs::TS`.
+page with an error toast naming the reason. `menu::<User>()` gives the entry for your navigation while the address book
+is switched on; its label is the key `contacts.title`, which your translations name. The pages' wording comes in German
+and English (`vendor/contacts/i18n`); any text can be overridden under the same key in the translations your pages
+share. The messages from the server, a field's validation and a conflict among them, come in the user's language only as
+`ContactsUser::translate` gives them: translate each name of `MESSAGES`, or they show in English. Without the feature
+the crate brings no Inertia and no TypeScript; the `typescript` feature alone gives the types `ts_rs::TS`.
 
 ## Console
 

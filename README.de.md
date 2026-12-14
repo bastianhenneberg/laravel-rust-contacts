@@ -261,14 +261,17 @@ import { ContactsUi } from '@/vendor/contacts/ui';
 ```
 
 Die Tabelle bekommt die Spalten, Zeilen, `query`, `pages` und Filter (`search` und `select`), die die Liste ihr gibt.
-Nach einer Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa
-`{ "type": "success", "message": "contacts.toasts.saved" }`; `vendor/contacts/toasts.ts` hält die Texte für die Stelle,
-an der die Anwendung ihre Toasts zeigt. Eine Änderung auf einer älteren Version kommt mit dem Konflikt unter
-`errors.version` zu ihrem Formular zurück, und eine, die die Anwendung abgelehnt hat, bleibt mit einem Fehler-Toast
-samt Grund auf ihrer Seite. `menu::<User>()` liefert den Eintrag für die Navigation, solange das Adressbuch
-eingeschaltet ist. Die Texte der Seiten gibt es auf Deutsch und Englisch (`vendor/contacts/i18n`); jeder lässt sich
-unter demselben Schlüssel in den Übersetzungen überschreiben, die die Seiten der Anwendung teilen. Ohne das Feature
-bringt die Crate weder Inertia noch TypeScript mit; das Feature `typescript` allein gibt den Typen `ts_rs::TS`.
+Nach einer Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa `{ "type": "success", "message":
+"contacts.toasts.saved" }`; `vendor/contacts/toasts.ts` hält die Texte für die Stelle, an der die Anwendung ihre Toasts
+zeigt. Eine Änderung auf einer älteren Version kommt mit dem Konflikt unter `errors.version` zu ihrem Formular zurück,
+und eine, die die Anwendung abgelehnt hat, bleibt mit einem Fehler-Toast samt Grund auf ihrer Seite. `menu::<User>()`
+liefert den Eintrag für die Navigation, solange das Adressbuch eingeschaltet ist; seine Beschriftung ist der Schlüssel
+`contacts.title`, den die Übersetzungen der Anwendung nennen. Die Texte der Seiten gibt es auf Deutsch und Englisch
+(`vendor/contacts/i18n`); jeder lässt sich unter demselben Schlüssel in den Übersetzungen überschreiben, die die Seiten
+der Anwendung teilen. Die Meldungen des Servers, darunter die Prüfung eines Felds und ein Konflikt, kommen nur so in der
+Sprache des Benutzers, wie `ContactsUser::translate` sie gibt: Die Anwendung übersetzt jeden Namen aus `MESSAGES`, sonst
+erscheinen sie englisch. Ohne das Feature bringt die Crate weder Inertia noch TypeScript mit; das Feature `typescript`
+allein gibt den Typen `ts_rs::TS`.
 
 ## Konsole
 
