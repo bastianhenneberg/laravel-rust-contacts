@@ -136,7 +136,7 @@ function Finder({ search, from, children }: { search: string; from: number | nul
 
     return (
         <div className="grid gap-4">
-            <Field className="sm:max-w-md">
+            <Field className="sm:w-64">
                 <FieldLabel htmlFor={id}>{t('contacts.merge.search')}</FieldLabel>
                 <Input id={id} type="search" value={typed} onChange={(event) => type(event.target.value)} />
             </Field>
