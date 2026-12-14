@@ -12,7 +12,7 @@ use crate::messages::{CONTACT_CHANGED, KIND_KEPT_WHILE_AFFILIATED};
 use crate::reading::{loaded, with_lists};
 use crate::settings::Settings;
 use crate::written::{Checked, WrittenContact};
-use crate::{Contact, ContactId, EmailAddress, PersonalText, PhoneNumber};
+use crate::{Contact, ContactId, EmailAddress, PersonalText, PhoneNumber, Seen};
 
 /// How often a change runs again when the database cancels its transaction for another one, such as MySQL for a
 /// deadlock, or SQLite when its busy timeout runs out. The change then finds the contact changed or takes its turn.
@@ -105,23 +105,24 @@ pub async fn create(written: WrittenContact) -> laravel::Result<Created> {
     })
 }
 
-/// Changes a contact into `written`, made on the contact's version `seen_version`.
+/// Changes the contact `seen` into `written`, made on the version it was seen at.
 ///
 /// The contact becomes what `written` holds, its lists included: an entry it leaves out is gone afterwards, an empty
 /// field is empty. That is safe because a change made on an older version is refused.
 ///
 /// # Errors
 ///
-/// - `404` when there is no contact `id`.
-/// - [`Stale`] (`409`) when the contact is no longer at `seen_version`.
+/// - `404` when the contact is not there.
+/// - [`Stale`] (`409`) when the contact changed since it was seen.
 /// - A validation error (`422`) when the contact doesn't pass its checks, or when it changes its kind while it has
 ///   people or organizations.
 /// - The database's error.
-pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -> laravel::Result<Contact> {
+pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Contact> {
     let default_country = laravel::resolve::<Settings>().await?.default_country;
 
+    let id = seen.id;
     db::transaction_with_attempts(ATTEMPTS, async move |_| {
-        let before = locked(id, seen_version).await?;
+        let before = locked(seen).await?;
         let checked = written.checked(default_country).await?;
         if checked.kind != before.kind && !(before.organizations.is_empty() && before.people.is_empty()) {
             let mut errors = InvalidInput::new();
@@ -148,19 +149,20 @@ pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -
     .await
 }
 
-/// Deletes a contact, with its email addresses, phone numbers and postal addresses, made on its version
-/// `seen_version`.
+/// Deletes the contact `seen`, with its email addresses, phone numbers and postal addresses, made on the version it was
+/// seen at.
 ///
 /// # Errors
 ///
-/// - `404` when there is no contact `id`.
-/// - [`Stale`] (`409`) when the contact is no longer at `seen_version`: someone changed what is about to be deleted.
+/// - `404` when the contact is not there.
+/// - [`Stale`] (`409`) when the contact changed since it was seen: someone changed what is about to be deleted.
 /// - The error a listener of [`DeletingContact`](crate::DeletingContact) answers with, such as
 ///   [`DeletionRefused`](crate::DeletionRefused) (`409`).
 /// - The database's error.
-pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
+pub async fn delete(seen: Seen) -> laravel::Result<()> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
-        let contact = locked(id, seen_version).await?;
+        let contact = locked(seen).await?;
+        let id = contact.id;
         DeletingContact {
             contact: contact.clone(),
         }
@@ -173,11 +175,11 @@ pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
     .await
 }
 
-/// The contact `id` locked against other changes until the transaction ends, when it is still at `seen_version`.
-async fn locked(id: ContactId, seen_version: i64) -> laravel::Result<Contact> {
-    lock_on_sqlite(id).await?;
-    let contact = with_lists().lock_for_update().find_or_fail(id).await?;
-    unchanged_since(contact, seen_version)
+/// The contact `seen` locked against other changes until the transaction ends, when it is still at the version seen.
+async fn locked(seen: Seen) -> laravel::Result<Contact> {
+    lock_on_sqlite(seen.id).await?;
+    let contact = with_lists().lock_for_update().find_or_fail(seen.id).await?;
+    unchanged_since(contact, seen.version)
 }
 
 /// The contacts `first` and `second`, read through `query`, locked against other changes until the transaction ends.

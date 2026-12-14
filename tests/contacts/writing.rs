@@ -6,7 +6,7 @@ use laravel_rust_contacts::{
     ContactsServiceProvider, CountryCode, DeletingContact, DeletionRefused, EMAIL_ADDRESS_INVALID,
     EMAIL_ADDRESS_LISTED_TWICE, EmailKind, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
     PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PhoneKind,
-    PossibleDuplicate, Shared, Stale, WrittenContact, create, delete, find, update,
+    PossibleDuplicate, Seen, Shared, Stale, WrittenContact, create, delete, find, update,
 };
 
 use crate::common::{self, ada, added, address, count, email, field_errors, organization, person, phone};
@@ -213,8 +213,7 @@ async fn a_change_makes_the_contact_what_was_written(_app: Application) -> larav
     let contact = added(ada()).await?;
 
     let changed = update(
-        contact.id,
-        contact.version,
+        contact.seen(),
         WrittenContact {
             emails: vec![email("Ada.Lovelace@example.org"), email("new@example.com")],
             phones: vec![],
@@ -250,8 +249,8 @@ async fn a_change_leaves_every_other_contact_as_it_was(_app: Application) -> lar
     })
     .await?;
 
-    update(ada.id, ada.version, person("Ada", "Lovelace")).await?;
-    delete(ada.id, ada.version + 1).await?;
+    update(ada.seen(), person("Ada", "Lovelace")).await?;
+    delete(Seen::new(ada.id, ada.version + 1)).await?;
 
     assert_eq!(find(grace.id).await?, Some(grace));
     Ok(())
@@ -262,11 +261,9 @@ async fn a_change_made_on_an_old_version_is_refused_with_the_contact_as_it_is(
     _app: Application,
 ) -> laravel::Result<()> {
     let contact = added(ada()).await?;
-    let current = update(contact.id, contact.version, ada()).await?;
+    let current = update(contact.seen(), ada()).await?;
 
-    let error = update(contact.id, contact.version, person("Someone", "Else"))
-        .await
-        .unwrap_err();
+    let error = update(contact.seen(), person("Someone", "Else")).await.unwrap_err();
 
     assert_eq!(error.status(), StatusCode::CONFLICT);
     assert_eq!(error.to_string(), CONTACT_CHANGED);
@@ -280,10 +277,12 @@ async fn a_change_made_on_an_old_version_is_refused_with_the_contact_as_it_is(
 async fn a_contact_that_isnt_there_is_not_found_before_its_input_is_read(_app: Application) -> laravel::Result<()> {
     let nothing_written = WrittenContact::new(ContactKind::Organization);
 
-    let error = update(ContactId::new(404), 1, nothing_written).await.unwrap_err();
+    let error = update(Seen::new(ContactId::new(404), 1), nothing_written)
+        .await
+        .unwrap_err();
 
     assert_eq!(error.status(), StatusCode::NOT_FOUND);
-    let error = delete(ContactId::new(404), 1).await.unwrap_err();
+    let error = delete(Seen::new(ContactId::new(404), 1)).await.unwrap_err();
     assert_eq!(error.status(), StatusCode::NOT_FOUND);
     Ok(())
 }
@@ -293,8 +292,7 @@ async fn a_change_that_doesnt_pass_changes_nothing(_app: Application) -> laravel
     let contact = added(ada()).await?;
 
     let error = update(
-        contact.id,
-        contact.version,
+        contact.seen(),
         WrittenContact {
             emails: vec![email("not an address")],
             ..person("Ada", "King")
@@ -316,7 +314,7 @@ async fn a_change_tells_the_application_what_it_was_and_is(_app: Application) ->
     let contact = added(ada()).await?;
     let events = event::fake();
 
-    let changed = update(contact.id, contact.version, person("Ada", "King")).await?;
+    let changed = update(contact.seen(), person("Ada", "King")).await?;
 
     events.assert_dispatched_where::<ContactUpdated>(|event| event.before == contact && event.after == changed);
     events.assert_dispatched_times::<ContactUpdated>(1);
@@ -328,7 +326,7 @@ async fn deleting_takes_the_contact_with_its_lists(_app: Application) -> laravel
     let contact = added(ada()).await?;
     let events = event::fake();
 
-    delete(contact.id, contact.version).await?;
+    delete(contact.seen()).await?;
 
     assert_eq!(find(contact.id).await?, None);
     for table in ["contacts", "contact_emails", "contact_phones", "contact_addresses"] {
@@ -341,9 +339,9 @@ async fn deleting_takes_the_contact_with_its_lists(_app: Application) -> laravel
 #[laravel::test(app = common::create_app)]
 async fn deleting_an_old_version_is_refused(_app: Application) -> laravel::Result<()> {
     let contact = added(ada()).await?;
-    let current = update(contact.id, contact.version, ada()).await?;
+    let current = update(contact.seen(), ada()).await?;
 
-    let error = delete(contact.id, contact.version).await.unwrap_err();
+    let error = delete(contact.seen()).await.unwrap_err();
 
     assert_eq!(error.status(), StatusCode::CONFLICT);
     assert_eq!(find(contact.id).await?, Some(current));
@@ -375,7 +373,7 @@ async fn the_application_refuses_a_deletion_before_anything_is_deleted(_app: App
         .await?;
     let events = event::fake().only::<ContactDeleted>();
 
-    let error = delete(customer.id, customer.version).await.unwrap_err();
+    let error = delete(customer.seen()).await.unwrap_err();
 
     assert_eq!(error.status(), StatusCode::CONFLICT);
     assert_eq!(error.to_string(), "The contact is a customer.");
@@ -384,7 +382,7 @@ async fn the_application_refuses_a_deletion_before_anything_is_deleted(_app: App
     assert_eq!(count("contact_emails").await?, 2);
     events.assert_nothing_dispatched();
 
-    delete(other.id, other.version).await?;
+    delete(other.seen()).await?;
     assert_eq!(find(other.id).await?, None);
     events.assert_dispatched_times::<ContactDeleted>(1);
     Ok(())
@@ -405,7 +403,7 @@ fn failing_audit() -> Application {
 async fn a_listener_in_the_transaction_that_fails_undoes_the_deletion(_app: Application) -> laravel::Result<()> {
     let contact = added(ada()).await?;
 
-    let error = delete(contact.id, contact.version).await.unwrap_err();
+    let error = delete(contact.seen()).await.unwrap_err();
 
     assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(find(contact.id).await?, Some(contact));
@@ -457,7 +455,7 @@ async fn a_number_without_country_code_belongs_to_the_country_the_application_ch
 async fn a_change_writes_the_entries_anew(_app: Application) -> laravel::Result<()> {
     let contact = added(ada()).await?;
 
-    let changed = update(contact.id, contact.version, ada()).await?;
+    let changed = update(contact.seen(), ada()).await?;
 
     assert_eq!(changed.emails[0].address, contact.emails[0].address);
     assert_ne!(changed.emails[0].id, contact.emails[0].id);

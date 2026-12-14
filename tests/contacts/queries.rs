@@ -90,7 +90,7 @@ async fn a_change_locks_the_contact_before_it_reads_or_writes(_app: Application)
     let contact = added(ada()).await?;
     let statements = recording();
 
-    update(contact.id, contact.version, person("Ada", "King")).await?;
+    update(contact.seen(), person("Ada", "King")).await?;
 
     assert_locked_before_anything_else(&statements.lock().unwrap(), 1);
     Ok(())
@@ -101,7 +101,7 @@ async fn deleting_locks_the_contact_before_it_reads_or_writes(_app: Application)
     let contact = added(ada()).await?;
     let statements = recording();
 
-    delete(contact.id, contact.version).await?;
+    delete(contact.seen()).await?;
 
     assert_locked_before_anything_else(&statements.lock().unwrap(), 1);
     Ok(())

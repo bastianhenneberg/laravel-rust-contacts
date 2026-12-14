@@ -48,8 +48,8 @@ Das Land ist das, zu dem eine Telefonnummer ohne Ländervorwahl gehört; ohne An
 | Funktion | Was sie tut |
 |---|---|
 | `create(written)` | Legt einen `WrittenContact` an und nennt andere Kontakte mit einer seiner E-Mail-Adressen oder Telefonnummern als `possible_duplicates` |
-| `update(id, seen_version, written)` | Macht den Kontakt zu dem, was `written` enthält, Listen eingeschlossen, wenn er noch auf `seen_version` steht; die Einträge seiner Listen werden neu geschrieben, mit neuen `id`s |
-| `delete(id, seen_version)` | Löscht den Kontakt mit seinen Listen, wenn er noch auf `seen_version` steht |
+| `update(contact.seen(), written)` | Macht den Kontakt zu dem, was `written` enthält, Listen eingeschlossen, wenn er noch auf der gesehenen Version steht; die Einträge seiner Listen werden neu geschrieben, mit neuen `id`s |
+| `delete(contact.seen())` | Löscht den Kontakt mit seinen Listen, wenn er noch auf der gesehenen Version steht |
 | `affiliate(person, organization, written)` | Ordnet eine Person einem Unternehmen zu, mit einer `WrittenAffiliation`: einer Funktion und ihrem Platz unter dessen Personen, die erste ist die erste Ansprechperson; oder ändert ihren Platz |
 | `unaffiliate(person, organization)` | Löst die Person vom Unternehmen |
 | `merge(from.seen(), into.seen())` | Führt `from` in `into` zusammen, wenn beide noch auf den gesehenen Versionen stehen, und antwortet mit `into`, wie es danach ist |

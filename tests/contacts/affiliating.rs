@@ -4,7 +4,7 @@ use laravel::event;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, AffiliationChanged, Contact, ContactId,
-    KIND_KEPT_WHILE_AFFILIATED, WrittenAffiliation, affiliate, delete, find, unaffiliate, update,
+    KIND_KEPT_WHILE_AFFILIATED, Seen, WrittenAffiliation, affiliate, delete, find, unaffiliate, update,
 };
 
 use crate::common::{self, added, count, field_errors, organization, person};
@@ -192,7 +192,7 @@ async fn a_contact_with_places_keeps_its_kind(_app: Application) -> laravel::Res
         (&ada, organization("Lovelace Ltd")),
         (&engines, person("Analytical", "Engines")),
     ] {
-        let error = update(contact.id, contact.version, written).await.unwrap_err();
+        let error = update(contact.seen(), written).await.unwrap_err();
         assert_eq!(
             field_errors(&error),
             [("kind".to_owned(), vec![KIND_KEPT_WHILE_AFFILIATED.to_owned()])]
@@ -200,9 +200,9 @@ async fn a_contact_with_places_keeps_its_kind(_app: Application) -> laravel::Res
         assert_eq!(find(contact.id).await?.unwrap().kind, contact.kind);
     }
 
-    update(ada.id, ada.version, person("Ada", "King")).await?;
+    update(ada.seen(), person("Ada", "King")).await?;
     unaffiliate(ada.id, engines.id).await?;
-    let company = update(ada.id, ada.version + 1, organization("Lovelace Ltd")).await?;
+    let company = update(Seen::new(ada.id, ada.version + 1), organization("Lovelace Ltd")).await?;
     assert_eq!(company.display_name, "Lovelace Ltd");
     Ok(())
 }
@@ -216,11 +216,11 @@ async fn deleting_either_side_takes_its_places_along(_app: Application) -> larav
     affiliate(byron.id, engines.id, WrittenAffiliation::default()).await?;
     affiliate(ada.id, looms.id, WrittenAffiliation::default()).await?;
 
-    delete(ada.id, ada.version).await?;
+    delete(ada.seen()).await?;
     assert_eq!(people_of(engines.id).await?, [byron.id]);
     assert_eq!(people_of(looms.id).await?, []);
 
-    delete(engines.id, engines.version).await?;
+    delete(engines.seen()).await?;
     assert_eq!(find(byron.id).await?.unwrap().organizations.len(), 0);
     assert_eq!(count("contact_affiliations").await?, 0);
     Ok(())

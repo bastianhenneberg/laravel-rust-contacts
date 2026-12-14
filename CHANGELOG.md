@@ -17,7 +17,8 @@ All notable changes to this crate are documented here. The format follows
   `contact_phones` and `contact_addresses`, with checks in the database for what each column may hold, and on
   PostgreSQL a trigram index for searching.
 - `create`, `update` and `delete`, each in one transaction that locks the contact before it reads, checks and writes:
-  a change made on an older version is refused with `Stale` (`409`), input that doesn't pass with each message under
+  `update` and `delete` name the contact as it was seen, with `Contact::seen`, and a change made on an older version
+  is refused with `Stale` (`409`), input that doesn't pass with each message under
   its field (`422`). `create` names other contacts with the same email address or phone number as possible
   duplicates. `ContactCreated`, `ContactUpdated` and `ContactDeleted` tell the application; a listener of
   `DeletingContact` refuses a deletion before anything is deleted, such as with `DeletionRefused`.

@@ -19,7 +19,7 @@ async fn a_changed_contact_is_found_and_sorted_by_what_it_is_now(_app: Applicati
     let ada = added(person("Ada", "Lovelace")).await?;
     added(person("Grace", "Hopper")).await?;
 
-    update(ada.id, ada.version, person("Ada", "Byron")).await?;
+    update(ada.seen(), person("Ada", "Byron")).await?;
 
     assert_eq!(found("lovelace").await?, Vec::<String>::new());
     assert_eq!(found("byron").await?, ["Ada Byron"]);

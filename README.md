@@ -46,8 +46,8 @@ The country is the one a phone number without its country code belongs to; witho
 | Function | What it does |
 |---|---|
 | `create(written)` | Adds a `WrittenContact`, and names other contacts with one of its email addresses or phone numbers as `possible_duplicates` |
-| `update(id, seen_version, written)` | Makes the contact what `written` holds, its lists included, when it is still at `seen_version`; the entries of its lists are written anew, with new `id`s |
-| `delete(id, seen_version)` | Deletes the contact with its lists, when it is still at `seen_version` |
+| `update(contact.seen(), written)` | Makes the contact what `written` holds, its lists included, when it is still at the version seen; the entries of its lists are written anew, with new `id`s |
+| `delete(contact.seen())` | Deletes the contact with its lists, when it is still at the version seen |
 | `affiliate(person, organization, written)` | Places a person at an organization with a `WrittenAffiliation`: a function, and where they stand among its people, the first the one to turn to; or changes their place |
 | `unaffiliate(person, organization)` | Removes the person from the organization |
 | `merge(from.seen(), into.seen())` | Merges `from` into `into`, when both are still at the versions seen, and answers `into` as it is afterwards |

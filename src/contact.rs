@@ -101,7 +101,8 @@ pub struct Contact {
 }
 
 impl Contact {
-    /// The contact as it is now, to merge it: [`merge`](crate::merge) refuses it once it changed.
+    /// The contact as it is now, to change, delete or merge it: [`update`](crate::update), [`delete`](crate::delete)
+    /// and [`merge`](crate::merge) refuse it once it changed.
     #[must_use]
     pub const fn seen(&self) -> Seen {
         Seen::new(self.id, self.version)

@@ -180,7 +180,7 @@ async fn a_merge_on_an_old_version_of_either_changes_nothing(_app: Application) 
         let into = added(ada()).await?;
         let from = added(person("Ada", "King")).await?;
         let changed = if from_changed { &from } else { &into };
-        let current = update(changed.id, changed.version, person("Ada", "Byron")).await?;
+        let current = update(changed.seen(), person("Ada", "Byron")).await?;
 
         let error = merge(from.seen(), into.seen()).await.unwrap_err();
 
