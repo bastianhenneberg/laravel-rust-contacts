@@ -31,8 +31,9 @@ annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht ei
 ## Kontakte in der Datenbank der Anwendung
 
 `ContactsServiceProvider` nimmt die Tabellen in die Migrationen der Anwendung auf: `contacts` sowie `contact_emails`,
-`contact_phones` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner Position. Der erste
-Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die Migration die
+`contact_phones` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner Position,
+`contact_affiliations` mit den Personen der Unternehmen und `contact_merges` mit den Schlüsseln zusammengeführter
+Kontakte. Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die Migration die
 Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen Datenbanknutzer mit dem Recht `CREATE` auf
 die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm` eine vertrauenswürdige Erweiterung, die
 keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die Anwendung nur liest und schreibt, wird
@@ -49,7 +50,11 @@ Das Land ist das, zu dem eine Telefonnummer ohne Ländervorwahl gehört; ohne An
 | `create(written)` | Legt einen `WrittenContact` an und nennt andere Kontakte mit einer seiner E-Mail-Adressen oder Telefonnummern als `possible_duplicates` |
 | `update(id, seen_version, written)` | Macht den Kontakt zu dem, was `written` enthält, Listen eingeschlossen, wenn er noch auf `seen_version` steht; die Einträge seiner Listen werden neu geschrieben, mit neuen `id`s |
 | `delete(id, seen_version)` | Löscht den Kontakt mit seinen Listen, wenn er noch auf `seen_version` steht |
-| `find(id)`, `find_many(&ids)` | Liest Kontakte mit ihren Listen: vier Abfragen je tausend Schlüssel, egal wie viele Kontakte |
+| `affiliate(person, organization, written)` | Ordnet eine Person einem Unternehmen zu, mit einer `WrittenAffiliation`: einer Funktion und ihrem Platz unter dessen Personen, die erste ist die erste Ansprechperson; oder ändert ihren Platz |
+| `unaffiliate(person, organization)` | Löst die Person vom Unternehmen |
+| `merge(from.seen(), into.seen())` | Führt `from` in `into` zusammen, wenn beide noch auf den gesehenen Versionen stehen, und antwortet mit `into`, wie es danach ist |
+| `find(id)`, `find_many(&ids)` | Liest Kontakte mit ihren Listen, Personen und Unternehmen: sechs Abfragen je tausend Schlüssel, egal wie viele Kontakte; der Schlüssel eines zusammengeführten Kontakts findet den, in den er aufging |
+| `resolve(id)` | Der Schlüssel, den ein Kontakt jetzt hat: seiner oder der des Kontakts, in den er zusammengeführt wurde |
 | `with_email(&address)` | Die Kontakte mit einer E-Mail-Adresse, in beliebiger Schreibung |
 | `search("müller 040").kind(..).page(..).paginate(25)` | Eine Seite der Kontakte, in denen jedes Wort des Texts vorkommt |
 
@@ -72,6 +77,31 @@ ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie 
 Namen, Notizen und die Zeilen einer Anschrift sind `PersonalText`, das sich wie ein `str` liest. Die Debug-Ausgabe
 eines Kontakts, seiner Ereignisse und eines `WrittenContact` zeigt nichts Persönliches; wer eines davon loggt, loggt
 also nicht die Person.
+
+### Personen in Unternehmen
+
+Eine Person hat Plätze in Unternehmen, ein Unternehmen seine Personen, jeder eine Zeile in `contact_affiliations` mit
+der Funktion der Person. Nur eine Person bekommt einen Platz, und nur in einem Unternehmen; ein Kontakt mit Plätzen
+behält seine Art, und `update` lehnt den Wechsel unter `kind` ab. `affiliate` und `unaffiliate` sperren beide
+Kontakte, den kleineren Schlüssel zuerst, und lassen ihre Versionen, wie sie sind: Ein Platz gehört nicht zum
+Formular eines Kontakts. `AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher.
+
+### Zusammenführen
+
+`merge` sperrt beide Kontakte, den kleineren Schlüssel zuerst; zwei Zusammenführungen derselben Kontakte, auch in
+entgegengesetzter Richtung, warten so aufeinander, statt sich zu verklemmen. Abgelehnt werden ein Kontakt mit sich
+selbst und eine Person mit einem Unternehmen (`422` unter `from`) sowie ein Kontakt, der sich geändert hat, seit er
+gesehen wurde (`409`, `Stale`). Nichts geht verloren: Namen, die `into` fehlen, kommen aus `from`, die Notizen werden
+unter einer Linie `---` verbunden (einmal, wenn sie gleich sind), die E-Mail-Adressen, Telefonnummern und Anschriften
+von `from`, die `into` noch nicht hat, kommen hinter seine eigenen, und die Plätze und Personen von `from` ziehen zu
+`into`; einen Platz, den beide im selben Unternehmen haben, gibt es danach einmal. Die Listen können dann länger sein,
+als `update` annimmt.
+
+Bevor etwas geschrieben wird, kommt `MergingContacts` mit beiden Kontakten, in der Transaktion der Zusammenführung:
+Dort hängt die Anwendung ihre Zeilen von `from` auf `into` um, etwa `customers.contact_id`, oder lehnt mit
+`MergeRefused::because("…")` (`409`) ab, was beide Kontakte stehen lässt. Danach wird `from` gelöscht, sein Schlüssel
+und die der früher in ihn zusammengeführten Kontakte führen zu `into`, und `ContactsMerged` sagt der Anwendung, was
+ging und was blieb. Eine Zusammenführung lässt sich nicht rückgängig machen.
 
 Eine Anwendung zeigt auf einen Kontakt, nie auf einen Eintrag seiner Listen: `update` schreibt die Einträge neu, eine
 gespeicherte `delivery_address_id` zeigte nach dem nächsten ins Leere.

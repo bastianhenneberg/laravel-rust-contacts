@@ -3,20 +3,20 @@
 
 use std::fmt;
 
-use laravel::db::{self, Driver, Values, col, values};
+use laravel::db::{self, Builder, Driver, Values, col, values};
 use laravel::errors::Status;
+use laravel::validation::InvalidInput;
 
 use crate::events::{ContactCreated, ContactDeleted, ContactUpdated, DeletingContact};
-use crate::messages::CONTACT_CHANGED;
-use crate::reading::{loaded, with_channels};
+use crate::messages::{CONTACT_CHANGED, KIND_KEPT_WHILE_AFFILIATED};
+use crate::reading::{loaded, with_lists};
 use crate::settings::Settings;
 use crate::written::{Checked, WrittenContact};
 use crate::{Contact, ContactId, EmailAddress, PersonalText, PhoneNumber};
 
-/// How often a change runs again when the database cancels its transaction for another one: SQLite, which locks the
-/// whole database instead of a row, cancels the second of two changes at the same time, which then finds the contact
-/// changed or waits its turn.
-const ATTEMPTS: u32 = 5;
+/// How often a change runs again when the database cancels its transaction for another one, such as MySQL for a
+/// deadlock, or SQLite when its busy timeout runs out. The change then finds the contact changed or takes its turn.
+pub(crate) const ATTEMPTS: u32 = 5;
 
 /// A contact just added, and the contacts that may be the same one.
 #[derive(Clone, Debug)]
@@ -114,7 +114,8 @@ pub async fn create(written: WrittenContact) -> laravel::Result<Created> {
 ///
 /// - `404` when there is no contact `id`.
 /// - [`Stale`] (`409`) when the contact is no longer at `seen_version`.
-/// - A validation error (`422`) when the contact doesn't pass its checks.
+/// - A validation error (`422`) when the contact doesn't pass its checks, or when it changes its kind while it has
+///   people or organizations.
 /// - The database's error.
 pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -> laravel::Result<Contact> {
     let default_country = laravel::resolve::<Settings>().await?.default_country;
@@ -122,6 +123,11 @@ pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -
     db::transaction_with_attempts(ATTEMPTS, async move |_| {
         let before = locked(id, seen_version).await?;
         let checked = written.checked(default_country).await?;
+        if checked.kind != before.kind && !(before.organizations.is_empty() && before.people.is_empty()) {
+            let mut errors = InvalidInput::new();
+            errors.add("kind", KIND_KEPT_WHILE_AFFILIATED);
+            return Err(errors.into());
+        }
 
         let row = contact_row(&checked).set("version", col("version") + 1);
         db::table("contacts").filter(col("id").eq(id)).update(row).await?;
@@ -169,16 +175,38 @@ pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
 
 /// The contact `id` locked against other changes until the transaction ends, when it is still at `seen_version`.
 async fn locked(id: ContactId, seen_version: i64) -> laravel::Result<Contact> {
-    // SQLite has no row locks and ignores `for update`, and a transaction that reads first and writes later is
-    // canceled when another wrote in between. A write that changes nothing takes the database's lock first, waiting
-    // for it as long as the busy timeout allows.
-    if db::default_connection()?.driver() == Driver::Sqlite {
-        db::table("contacts")
-            .filter(col("id").eq(id))
-            .update(values! { version: col("version") })
-            .await?;
-    }
-    let contact = with_channels().lock_for_update().find_or_fail(id).await?;
+    lock_on_sqlite(id).await?;
+    let contact = with_lists().lock_for_update().find_or_fail(id).await?;
+    unchanged_since(contact, seen_version)
+}
+
+/// The contacts `first` and `second`, read through `query`, locked against other changes until the transaction ends.
+///
+/// The lower key is locked first, whichever comes first here: two changes of the same two contacts then wait for each
+/// other, instead of each holding one lock and waiting for the other's.
+pub(crate) async fn locked_together(
+    first: ContactId,
+    second: ContactId,
+    query: impl Fn() -> Builder<Contact>,
+) -> laravel::Result<(Contact, Contact)> {
+    let (lower, higher) = if first < second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    lock_on_sqlite(lower).await?;
+    let lower = query().lock_for_update().find_or_fail(lower).await?;
+    lock_on_sqlite(higher).await?;
+    let higher = query().lock_for_update().find_or_fail(higher).await?;
+    Ok(if lower.id == first {
+        (lower, higher)
+    } else {
+        (higher, lower)
+    })
+}
+
+/// The contact, when it is still at `seen_version`; [`Stale`] with the contact as it is otherwise.
+pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::Result<Contact> {
     if contact.version != seen_version {
         return Err(Stale {
             current: Box::new(contact),
@@ -188,8 +216,21 @@ async fn locked(id: ContactId, seen_version: i64) -> laravel::Result<Contact> {
     Ok(contact)
 }
 
+/// Takes SQLite's lock for the contact `id`'s change. SQLite has no row locks and ignores `for update`, and a
+/// transaction that reads first and writes later is canceled when another wrote in between. A write that changes
+/// nothing takes the database's lock first, waiting for it as long as the busy timeout allows.
+async fn lock_on_sqlite(id: ContactId) -> laravel::Result<()> {
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        db::table("contacts")
+            .filter(col("id").eq(id))
+            .update(values! { version: col("version") })
+            .await?;
+    }
+    Ok(())
+}
+
 /// The contact's own columns as `checked` has them.
-fn contact_row(checked: &Checked) -> Values {
+pub(crate) fn contact_row(checked: &Checked) -> Values {
     values! {
         kind: checked.kind,
         given_name: checked.given_name.as_deref(),
@@ -204,7 +245,7 @@ fn contact_row(checked: &Checked) -> Values {
 }
 
 /// Stores the lists of `checked` for the contact `id`, each in its order.
-async fn insert_channels(id: ContactId, checked: &Checked) -> laravel::Result<()> {
+pub(crate) async fn insert_channels(id: ContactId, checked: &Checked) -> laravel::Result<()> {
     let emails: Vec<Values> = checked
         .emails
         .iter()

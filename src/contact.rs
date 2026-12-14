@@ -1,4 +1,5 @@
-//! A contact: a person or an organization, with its email addresses, phone numbers and postal addresses.
+//! A contact: a person or an organization, with its email addresses, phone numbers and postal addresses, and its
+//! places at organizations or its people.
 
 use std::fmt;
 
@@ -8,7 +9,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{ContactAddress, ContactEmail, ContactKind, ContactPhone, PersonalText};
+use crate::{Affiliation, ContactAddress, ContactEmail, ContactKind, ContactPhone, PersonalText};
 
 /// The key of a contact, which an application stores where it points at one (`customers.contact_id`).
 ///
@@ -51,7 +52,8 @@ impl fmt::Display for ContactId {
 /// Read it through [`find`](crate::find), [`find_many`](crate::find_many), [`search`](crate::search) or
 /// [`with_email`](crate::with_email), which load its email addresses, phone numbers and postal addresses, each in
 /// the order the contact prefers. Change it only through [`create`](crate::create), [`update`](crate::update) and
-/// [`delete`](crate::delete): they keep its version, its folded name and its search words in step, and tell the
+/// [`delete`](crate::delete), its places at organizations only through [`affiliate`](crate::affiliate) and
+/// [`unaffiliate`](crate::unaffiliate), and merge it through [`merge`](crate::merge): they keep its version, its folded name and its search words in step, and tell the
 /// application what changed.
 #[model(table = "contacts")]
 #[derive(PartialEq)]
@@ -90,4 +92,45 @@ pub struct Contact {
     /// The postal addresses; the first of a kind is the one used for it.
     #[has_many]
     pub addresses: HasMany<ContactAddress>,
+    /// A person's places at organizations, in the order they were added.
+    #[has_many(foreign_key = "person_id")]
+    pub organizations: HasMany<Affiliation>,
+    /// An organization's people, the first the one to turn to.
+    #[has_many(foreign_key = "organization_id")]
+    pub people: HasMany<Affiliation>,
+}
+
+impl Contact {
+    /// The contact as it is now, to merge it: [`merge`](crate::merge) refuses it once it changed.
+    #[must_use]
+    pub const fn seen(&self) -> Seen {
+        Seen::new(self.id, self.version)
+    }
+}
+
+/// A contact at the version someone saw, which a change of it names: the change is refused when the contact changed
+/// since.
+///
+/// ```
+/// use laravel_rust_contacts::{ContactId, Seen};
+///
+/// let seen = Seen::new(ContactId::new(42), 3);
+///
+/// assert_eq!((seen.id, seen.version), (ContactId::new(42), 3));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Seen {
+    /// The contact.
+    pub id: ContactId,
+    /// The version it was at.
+    pub version: i64,
+}
+
+impl Seen {
+    /// The contact `id` at `version`.
+    #[must_use]
+    pub const fn new(id: ContactId, version: i64) -> Self {
+        Self { id, version }
+    }
 }

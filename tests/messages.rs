@@ -2,7 +2,8 @@
 //! the package's prefix.
 
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, EMAIL_ADDRESS_LISTED_TWICE, MESSAGES, ORGANIZATION_NAME_REQUIRED,
+    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, EMAIL_ADDRESS_LISTED_TWICE,
+    KIND_KEPT_WHILE_AFFILIATED, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES, ORGANIZATION_NAME_REQUIRED,
     ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
     PHONE_NUMBER_LISTED_TWICE, ParseError,
 };
@@ -23,11 +24,11 @@ fn every_error_has_its_message_in_the_list() {
         assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
         assert_eq!(error.to_string(), error.message());
     }
-    assert_eq!(MESSAGES.len(), 13);
+    assert_eq!(MESSAGES.len(), 18);
 }
 
 #[test]
-fn the_checks_of_a_written_contact_have_their_messages_in_the_list() {
+fn the_checks_of_a_change_have_their_messages_in_the_list() {
     for (message, name) in [
         (PERSON_NAME_REQUIRED, "contacts_person_name_required"),
         (
@@ -42,6 +43,14 @@ fn the_checks_of_a_written_contact_have_their_messages_in_the_list() {
         (EMAIL_ADDRESS_LISTED_TWICE, "contacts_email_address_listed_twice"),
         (PHONE_NUMBER_LISTED_TWICE, "contacts_phone_number_listed_twice"),
         (CONTACT_CHANGED, "contacts_contact_changed"),
+        (KIND_KEPT_WHILE_AFFILIATED, "contacts_kind_kept_while_affiliated"),
+        (AFFILIATED_PERSON_REQUIRED, "contacts_affiliated_person_required"),
+        (
+            AFFILIATED_ORGANIZATION_REQUIRED,
+            "contacts_affiliated_organization_required",
+        ),
+        (MERGED_WITH_ITSELF, "contacts_merged_with_itself"),
+        (MERGED_WITH_ANOTHER_KIND, "contacts_merged_with_another_kind"),
     ] {
         assert!(MESSAGES.contains(&(name, message)), "{name}");
     }

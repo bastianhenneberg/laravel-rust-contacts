@@ -26,3 +26,11 @@ All notable changes to this crate are documented here. The format follows
   order.
 - `PersonalText` for a contact's names, note and postal address lines: it reads as a `str`, and its debug output, as
   that of the email addresses, phone numbers and a `WrittenContact`, shows nothing personal.
+- People at organizations: `affiliate` places a person at an organization with a `WrittenAffiliation`, a function and
+  a place among its people, or changes it; `unaffiliate` removes it; `AffiliationChanged` tells the application. A
+  contact's `organizations` and `people` are read with it, and a contact with either keeps its kind.
+- `merge`, which merges one contact into another at the versions seen (`Seen`, from `Contact::seen`), locking both,
+  the lower key first: names filled in, notes joined, lists united without duplicates, places and people moved.
+  `MergingContacts` lets the application point its rows to the contact that stays, or refuse with `MergeRefused`
+  (`409`), before anything is written; `ContactsMerged` tells it afterwards. The table `contact_merges` keeps the keys
+  of merged contacts: `find`, `find_many` and the new `resolve` follow them.

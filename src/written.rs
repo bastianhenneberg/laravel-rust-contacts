@@ -237,18 +237,57 @@ impl WrittenContact {
             return Err(errors.into());
         }
 
-        let (display_name, sort_key) = match (self.kind, &name) {
+        Ok(Checked::new(
+            Names {
+                kind: self.kind,
+                given_name,
+                family_name,
+                name,
+            },
+            filled(self.note),
+            emails,
+            phones,
+            addresses,
+        ))
+    }
+}
+
+/// A contact's kind and names, as they are stored.
+pub(crate) struct Names {
+    pub(crate) kind: ContactKind,
+    pub(crate) given_name: Option<String>,
+    pub(crate) family_name: Option<String>,
+    pub(crate) name: Option<String>,
+}
+
+impl Checked {
+    /// A contact of values already read, with what the package derives from them: the name it is shown and sorted
+    /// with, and the words a search looks in.
+    pub(crate) fn new(
+        names: Names,
+        note: Option<String>,
+        emails: Vec<(EmailAddress, EmailKind)>,
+        phones: Vec<(PhoneNumber, PhoneKind)>,
+        addresses: Vec<CheckedAddress>,
+    ) -> Self {
+        let Names {
+            kind,
+            given_name,
+            family_name,
+            name,
+        } = names;
+        let (display_name, sort_key) = match (kind, &name) {
             (ContactKind::Organization, Some(name)) => (name.clone(), fold(name)),
             _ => person_names(given_name.as_deref(), family_name.as_deref(), &emails),
         };
         let search_text = search_text([&given_name, &family_name, &name], &emails, &phones);
 
-        Ok(Checked {
-            kind: self.kind,
+        Self {
+            kind,
             given_name,
             family_name,
             name,
-            note: filled(self.note),
+            note,
             emails,
             phones,
             addresses,
@@ -261,7 +300,7 @@ impl WrittenContact {
                 .take(SORT_KEY_LENGTH)
                 .collect(),
             search_text,
-        })
+        }
     }
 }
 

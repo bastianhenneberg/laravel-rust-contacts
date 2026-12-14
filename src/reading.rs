@@ -1,4 +1,5 @@
-//! Reading contacts: by key, many at once, by email address, and by a search.
+//! Reading contacts: by key, many at once, by email address, and by a search. A key of a contact merged into another
+//! leads to that one.
 
 use std::collections::HashMap;
 
@@ -9,44 +10,98 @@ use laravel::pagination::Paginator;
 use crate::folding::words;
 use crate::phone::searched_numbers;
 use crate::settings::Settings;
-use crate::{Contact, ContactAddress, ContactEmail, ContactId, ContactKind, ContactPhone, EmailAddress};
+use crate::{Affiliation, Contact, ContactAddress, ContactEmail, ContactId, ContactKind, ContactPhone, EmailAddress};
 
-/// A query for contacts that loads each one's email addresses, phone numbers and postal addresses, each list in the
-/// order the contact prefers: one query per list, however many contacts it reads.
-pub(crate) fn with_channels() -> Builder<Contact> {
+/// A query for contacts that loads each one's email addresses, phone numbers, postal addresses, places at
+/// organizations and people, each list in its order: one query per list, however many contacts it reads.
+pub(crate) fn with_lists() -> Builder<Contact> {
     Contact::query().with((
         Contact::emails.query(|emails| emails.order_by(ContactEmail::position)),
         Contact::phones.query(|phones| phones.order_by(ContactPhone::position)),
         Contact::addresses.query(|addresses| addresses.order_by(ContactAddress::position)),
+        Contact::organizations.query(|places| places.order_by(Affiliation::id)),
+        Contact::people.query(|people| people.order_by(Affiliation::position).order_by(Affiliation::id)),
     ))
 }
 
 /// The contact `id`, which must be there.
 pub(crate) async fn loaded(id: ContactId) -> laravel::Result<Contact> {
-    with_channels().find_or_fail(id).await
+    with_lists().find_or_fail(id).await
 }
 
-/// The contact `id`, or nothing when there is none.
+/// The contact `id`, or nothing when there is none. The key of a contact merged into another finds that one.
 ///
 /// # Errors
 ///
 /// The database's error.
 pub async fn find(id: ContactId) -> laravel::Result<Option<Contact>> {
-    with_channels().find(id).await
+    if let Some(contact) = with_lists().find(id).await? {
+        return Ok(Some(contact));
+    }
+    match merged_into(id).await? {
+        Some(into) => with_lists().find(into).await,
+        None => Ok(None),
+    }
 }
 
-/// The contacts among `ids`, by their keys; a key without a contact isn't in the map.
+/// The contacts among `ids`, by their keys; a key without a contact isn't in the map. The key of a contact merged into
+/// another finds that one, which the map then holds under both keys.
 ///
-/// For a list of an application that points at contacts: read in four queries for each thousand keys, however many
-/// contacts they hold.
+/// For a list of an application that points at contacts: read in six queries for each thousand keys, however many
+/// contacts they hold, and one query and six more for each thousand keys of merged contacts.
 ///
 /// # Errors
 ///
 /// The database's error.
 pub async fn find_many(ids: &[ContactId]) -> laravel::Result<HashMap<ContactId, Contact>> {
+    let mut found = read_many(ids).await?;
+    let missing: Vec<ContactId> = ids.iter().copied().filter(|id| !found.contains_key(id)).collect();
+    let mut trail = Vec::new();
+    for chunk in missing.chunks(KEYS_PER_QUERY) {
+        let rows: Vec<(ContactId, ContactId)> = db::table("contact_merges")
+            .select(["from_id", "into_id"])
+            .filter(col("from_id").is_in(chunk))
+            .get()
+            .await?;
+        trail.extend(rows);
+    }
+    let intos: Vec<ContactId> = trail.iter().map(|(_, into)| *into).collect();
+    let merged = read_many(&intos).await?;
+    for (from, into) in trail {
+        if let Some(contact) = merged.get(&into) {
+            found.insert(from, contact.clone());
+        }
+    }
+    found.extend(merged);
+    Ok(found)
+}
+
+/// The key of the contact `id` is now: its own, or, when it was merged into another, that one's; nothing when there is
+/// no such contact.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn resolve(id: ContactId) -> laravel::Result<Option<ContactId>> {
+    if Contact::query().filter(Contact::id.eq(id)).exists().await? {
+        return Ok(Some(id));
+    }
+    merged_into(id).await
+}
+
+/// The contact the contact `id` was merged into, which merging that one again kept up to date.
+async fn merged_into(id: ContactId) -> laravel::Result<Option<ContactId>> {
+    db::table("contact_merges")
+        .filter(col("from_id").eq(id))
+        .value("into_id")
+        .await
+}
+
+/// The contacts among `ids`, without following merges.
+async fn read_many(ids: &[ContactId]) -> laravel::Result<HashMap<ContactId, Contact>> {
     let mut found = HashMap::new();
     for chunk in ids.chunks(KEYS_PER_QUERY) {
-        let contacts: Vec<Contact> = with_channels().filter(Contact::id.is_in(chunk)).get().await?;
+        let contacts: Vec<Contact> = with_lists().filter(Contact::id.is_in(chunk)).get().await?;
         found.extend(contacts.into_iter().map(|contact| (contact.id, contact)));
     }
     Ok(found)
@@ -61,7 +116,7 @@ pub async fn with_email(address: &EmailAddress) -> laravel::Result<Vec<Contact>>
     let with_the_address = db::table("contact_emails")
         .select(["contact_id"])
         .filter(col("address_lower").eq(address.to_lowercase()));
-    in_name_order(with_channels().filter(Contact::id.is_in(with_the_address)))
+    in_name_order(with_lists().filter(Contact::id.is_in(with_the_address)))
         .get()
         .await
 }
@@ -131,7 +186,7 @@ impl Search {
     /// The database's error.
     pub async fn paginate(&self, per_page: u64) -> laravel::Result<Paginator<Contact>> {
         let settings = laravel::resolve::<Settings>().await?;
-        let mut query = with_channels().when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
+        let mut query = with_lists().when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
         for word in &self.words {
             let mut found = contains(word);
             for number in searched_numbers(word, settings.default_country)

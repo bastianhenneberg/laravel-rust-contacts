@@ -30,8 +30,9 @@ name an application translates it by.
 ## Contacts in the application's database
 
 `ContactsServiceProvider` adds the tables to the application's migrations: `contacts`, and `contact_emails`,
-`contact_phones` and `contact_addresses` with a contact's lists, each entry at its position. The first entry is the one
-to use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm` extension, so
+`contact_phones` and `contact_addresses` with a contact's lists, each entry at its position, `contact_affiliations`
+with the people of organizations, and `contact_merges` with the keys of merged contacts. The first entry is the one to
+use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm` extension, so
 the application's migrations need a database user with the `CREATE` privilege on the database, as its owner has:
 since PostgreSQL 13 `pg_trgm` is a trusted extension, which needs no superuser. A login without that privilege, such as
 one the application only reads and writes with, is refused.
@@ -47,7 +48,11 @@ The country is the one a phone number without its country code belongs to; witho
 | `create(written)` | Adds a `WrittenContact`, and names other contacts with one of its email addresses or phone numbers as `possible_duplicates` |
 | `update(id, seen_version, written)` | Makes the contact what `written` holds, its lists included, when it is still at `seen_version`; the entries of its lists are written anew, with new `id`s |
 | `delete(id, seen_version)` | Deletes the contact with its lists, when it is still at `seen_version` |
-| `find(id)`, `find_many(&ids)` | Reads contacts with their lists: four queries for each thousand keys, however many contacts |
+| `affiliate(person, organization, written)` | Places a person at an organization with a `WrittenAffiliation`: a function, and where they stand among its people, the first the one to turn to; or changes their place |
+| `unaffiliate(person, organization)` | Removes the person from the organization |
+| `merge(from.seen(), into.seen())` | Merges `from` into `into`, when both are still at the versions seen, and answers `into` as it is afterwards |
+| `find(id)`, `find_many(&ids)` | Reads contacts with their lists, people and organizations: six queries for each thousand keys, however many contacts; the key of a merged contact finds the one it went into |
+| `resolve(id)` | The key a contact has now: its own, or that of the contact it was merged into |
 | `with_email(&address)` | The contacts with an email address, in any case |
 | `search("müller 040").kind(..).page(..).paginate(25)` | A page of the contacts each word of the text is found in |
 
@@ -67,6 +72,30 @@ Contacts come in the order of their names, family name first, and among equal na
 
 Names, notes and the lines of a postal address are `PersonalText`, which reads as a `str`. The debug output of a
 contact, of its events and of a `WrittenContact` shows nothing personal, so that logging one doesn't log the person.
+
+### People at organizations
+
+A person has places at organizations, an organization its people, each a row of `contact_affiliations` with the
+person's function. Only a person is placed, and only at an organization; a contact with places keeps its kind, and
+`update` refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the lower key first, and
+leave their versions as they are: a place is no part of a contact's form. `AffiliationChanged` tells the application,
+with the place before and after.
+
+### Merging
+
+`merge` locks both contacts, the lower key first, so two merges of the same contacts, even in opposite directions,
+wait for each other instead of deadlocking. It refuses a contact merged with itself and a person merged with an
+organization (`422` under `from`), and a contact changed since it was seen (`409`, `Stale`). Nothing is lost: names
+`into` lacks come from `from`, the notes are joined below a line `---` (once when they are the same), the email
+addresses, phone numbers and postal addresses of `from` that `into` doesn't have come after its own, and the places
+and people of `from` move to `into`, a place both have at the same organization kept once. The lists may then be
+longer than `update` accepts.
+
+Before anything is written, `MergingContacts` comes with both contacts, in the merge's transaction: the application
+points its rows at `from` to `into` there, such as `customers.contact_id`, or refuses with
+`MergeRefused::because("…")` (`409`), which keeps both contacts as they are. Then `from` is deleted, its key and those
+of contacts merged into it before lead to `into`, and `ContactsMerged` tells the application what went and what
+stayed. A merge can't be undone.
 
 An application points at a contact, never at an entry of its lists: an `update` writes the entries anew, so a
 stored `delivery_address_id` would point at nothing after the next one.

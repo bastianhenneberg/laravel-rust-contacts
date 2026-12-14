@@ -1,0 +1,262 @@
+//! Merging two contacts that are the same person or organization into one, without losing what either holds.
+
+use std::collections::HashMap;
+
+use laravel::db::{self, col, values};
+use laravel::validation::InvalidInput;
+
+use crate::events::{ContactsMerged, MergingContacts};
+use crate::folding::fold;
+use crate::messages::{MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF};
+use crate::reading::{loaded, with_lists};
+use crate::writing::{ATTEMPTS, contact_row, insert_channels, locked_together, unchanged_since};
+use crate::written::{Checked, CheckedAddress, Names};
+use crate::{
+    Affiliation, Contact, ContactAddress, ContactId, ContactKind, EmailAddress, EmailKind, PersonalText, Seen,
+};
+
+/// Merges the contact `from` into the contact `into`, each at the version someone saw, and answers `into` as it is
+/// afterwards.
+///
+/// Nothing either holds is lost:
+///
+/// - A name `into` leaves empty comes from `from`; a note of `from` is added below the note of `into`, after a line
+///   `---`, unless both notes are the same.
+/// - `into` keeps its email addresses, phone numbers and postal addresses first, in their order, and gets those of
+///   `from` that it doesn't have yet. Its lists may grow longer than [`update`](crate::update) accepts.
+/// - The places of a person at organizations, or the people of an organization, move to `into`. Where both have one at
+///   the same organization or with the same person, the one of `into` stays and gets the function of the other when
+///   it has none; the people of `from` come after those of `into`.
+/// - The key of `from` leads to `into` from then on: [`find`](crate::find), [`find_many`](crate::find_many) and
+///   [`resolve`](crate::resolve) follow it, also after `into` is merged into a third contact.
+///
+/// Both contacts are locked, the lower key first. Before anything is written, the listeners of [`MergingContacts`]
+/// point what the application holds at `from` to `into`, or refuse the merge. Then `from` is deleted, and
+/// [`ContactsMerged`] tells the application.
+///
+/// ```no_run
+/// use laravel_rust_contacts::{ContactId, find, merge};
+///
+/// # async fn merging(duplicate: ContactId, original: ContactId) -> laravel::Result<()> {
+/// let (Some(duplicate), Some(original)) = (find(duplicate).await?, find(original).await?) else {
+///     return Err(laravel::abort(404));
+/// };
+/// let merged = merge(duplicate.seen(), original.seen()).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// - A validation error (`422`) under `from` when both are the same contact, or a person and an organization.
+/// - `404` when either contact isn't there.
+/// - [`Stale`](crate::Stale) (`409`) with the contact as it is, when either is no longer at the version seen.
+/// - The error a listener of [`MergingContacts`] answers with, such as [`MergeRefused`](crate::MergeRefused) (`409`).
+/// - The database's error.
+pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
+    if from.id == into.id {
+        return Err(refused(MERGED_WITH_ITSELF));
+    }
+    db::transaction_with_attempts(ATTEMPTS, async |_| {
+        let (from_contact, into_contact) = locked_together(from.id, into.id, with_lists).await?;
+        let from_contact = unchanged_since(from_contact, from.version)?;
+        let into_contact = unchanged_since(into_contact, into.version)?;
+        if from_contact.kind != into_contact.kind {
+            return Err(refused(MERGED_WITH_ANOTHER_KIND));
+        }
+        MergingContacts {
+            from: from_contact.clone(),
+            into: into_contact.clone(),
+        }
+        .dispatch()
+        .await?;
+
+        let checked = merged(&from_contact, &into_contact);
+        let row = contact_row(&checked).set("version", col("version") + 1);
+        db::table("contacts").filter(col("id").eq(into.id)).update(row).await?;
+        for table in ["contact_emails", "contact_phones", "contact_addresses"] {
+            db::table(table).filter(col("contact_id").eq(into.id)).delete().await?;
+        }
+        insert_channels(into.id, &checked).await?;
+        move_affiliations(&from_contact, &into_contact).await?;
+        leave_trail(&from_contact, into.id).await?;
+        db::table("contacts").filter(col("id").eq(from.id)).delete().await?;
+
+        let after = loaded(into.id).await?;
+        ContactsMerged {
+            from: from_contact,
+            into: after.clone(),
+        }
+        .dispatch()
+        .await?;
+        Ok(after)
+    })
+    .await
+}
+
+/// What stands between the note of the contact that stays and the note of the one that goes.
+const NOTES_APART: &str = "\n\n---\n\n";
+
+/// The validation error `message` under `from`.
+fn refused(message: &str) -> laravel::Error {
+    let mut errors = InvalidInput::new();
+    errors.add("from", message);
+    errors.into()
+}
+
+/// The contact `into` with the gaps filled from `from` and the lists of both.
+fn merged(from: &Contact, into: &Contact) -> Checked {
+    let either = |kept: &Option<PersonalText>, other: &Option<PersonalText>| {
+        kept.as_ref().or(other.as_ref()).map(ToString::to_string)
+    };
+    let note = match (&into.note, &from.note) {
+        (Some(kept), Some(other)) if kept != other => Some(format!("{kept}{NOTES_APART}{other}")),
+        (kept, other) => either(kept, other),
+    };
+
+    let mut emails = Vec::new();
+    for email in into.emails.iter().chain(from.emails.iter()) {
+        if !emails
+            .iter()
+            .any(|(address, _): &(EmailAddress, EmailKind)| address.to_lowercase() == email.address.to_lowercase())
+        {
+            emails.push((email.address.clone(), email.kind));
+        }
+    }
+    let mut phones = Vec::new();
+    for phone in into.phones.iter().chain(from.phones.iter()) {
+        if !phones.iter().any(|(number, _)| *number == phone.number) {
+            phones.push((phone.number.clone(), phone.kind));
+        }
+    }
+    let mut addresses: Vec<CheckedAddress> = Vec::new();
+    for address in into.addresses.iter().chain(from.addresses.iter()) {
+        if !addresses.iter().any(|kept| same_place(kept, address)) {
+            addresses.push(checked_address(address));
+        }
+    }
+
+    Checked::new(
+        Names {
+            kind: into.kind,
+            given_name: either(&into.given_name, &from.given_name),
+            family_name: either(&into.family_name, &from.family_name),
+            name: either(&into.name, &from.name),
+        },
+        note,
+        emails,
+        phones,
+        addresses,
+    )
+}
+
+/// Whether two postal addresses are the same place for the same purpose, however they were written: the same kind,
+/// street, postal code, town and country, folded.
+fn same_place(kept: &CheckedAddress, other: &ContactAddress) -> bool {
+    kept.kind == other.kind
+        && kept.country == other.country
+        && fold(&kept.street) == fold(&other.street)
+        && fold(&kept.locality) == fold(&other.locality)
+        && kept.postal_code.as_deref().map(fold) == other.postal_code.as_deref().map(fold)
+}
+
+fn checked_address(address: &ContactAddress) -> CheckedAddress {
+    let text = |text: &Option<PersonalText>| text.as_ref().map(ToString::to_string);
+    CheckedAddress {
+        kind: address.kind,
+        label: text(&address.label),
+        street: address.street.to_string(),
+        extended: text(&address.extended),
+        postal_code: text(&address.postal_code),
+        locality: address.locality.to_string(),
+        region: text(&address.region),
+        country: address.country,
+    }
+}
+
+/// The places of a person at organizations, or the people of an organization.
+fn affiliations_of(contact: &Contact) -> &[Affiliation] {
+    match contact.kind {
+        ContactKind::Organization => &contact.people,
+        _ => &contact.organizations,
+    }
+}
+
+/// Moves the places of the person `from` at organizations, or the people of the organization `from`, to `into`. A
+/// place `into` already has stays, with the function of the other when it has none; the people of `from` come after
+/// those of `into`.
+async fn move_affiliations(from: &Contact, into: &Contact) -> laravel::Result<()> {
+    if affiliations_of(from).is_empty() {
+        return Ok(());
+    }
+    let is_organization = from.kind == ContactKind::Organization;
+    let other_side = |affiliation: &Affiliation| {
+        if is_organization {
+            affiliation.person_id
+        } else {
+            affiliation.organization_id
+        }
+    };
+    let kept: HashMap<ContactId, &Affiliation> = affiliations_of(into)
+        .iter()
+        .map(|affiliation| (other_side(affiliation), affiliation))
+        .collect();
+
+    let mut twice = Vec::new();
+    for affiliation in affiliations_of(from) {
+        let Some(kept) = kept.get(&other_side(affiliation)) else {
+            continue;
+        };
+        twice.push(affiliation.id);
+        if kept.function.is_none() && affiliation.function.is_some() {
+            db::table("contact_affiliations")
+                .filter(col("id").eq(kept.id))
+                .update(values! { function: affiliation.function.as_deref() })
+                .await?;
+        }
+    }
+    if !twice.is_empty() {
+        db::table("contact_affiliations")
+            .filter(col("id").is_in(&twice))
+            .delete()
+            .await?;
+    }
+
+    if is_organization {
+        let after_the_last = affiliations_of(into)
+            .iter()
+            .map(|affiliation| affiliation.position + 1)
+            .max()
+            .unwrap_or(0);
+        db::table("contact_affiliations")
+            .filter(col("organization_id").eq(from.id))
+            .update(values! {
+                organization_id: into.id,
+                position: col("position") + after_the_last,
+            })
+            .await?;
+    } else {
+        db::table("contact_affiliations")
+            .filter(col("person_id").eq(from.id))
+            .update(values! { person_id: into.id })
+            .await?;
+    }
+    Ok(())
+}
+
+/// Leads the key of `from`, and of every contact merged into it before, to `into`.
+async fn leave_trail(from: &Contact, into: ContactId) -> laravel::Result<()> {
+    db::table("contact_merges")
+        .filter(col("into_id").eq(from.id))
+        .update(values! { into_id: into })
+        .await?;
+    db::table("contact_merges")
+        .insert(values! {
+            from_id: from.id,
+            from_uid: from.uid,
+            into_id: into,
+            merged_at: laravel::now(),
+        })
+        .await?;
+    Ok(())
+}

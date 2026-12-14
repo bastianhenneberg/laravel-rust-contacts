@@ -29,6 +29,16 @@ laravel_rust_support::messages! {
     EMAIL_ADDRESS_LISTED_TWICE = "This email address is listed twice.";
     /// The error for a phone number that a contact lists twice, in any way of writing it.
     PHONE_NUMBER_LISTED_TWICE = "This phone number is listed twice.";
+    /// The error under `kind` for a change of the kind of a contact that has people or organizations.
+    KIND_KEPT_WHILE_AFFILIATED = "A contact with people or organizations keeps its kind. Remove them first.";
+    /// The error under `person` for a place at an organization given to a contact that isn't a person.
+    AFFILIATED_PERSON_REQUIRED = "Choose a person.";
+    /// The error under `organization` for a place at a contact that isn't an organization.
+    AFFILIATED_ORGANIZATION_REQUIRED = "Choose an organization.";
+    /// The error under `from` for a contact merged with itself.
+    MERGED_WITH_ITSELF = "Choose another contact to merge with.";
+    /// The error under `from` for a person merged with an organization, or an organization with a person.
+    MERGED_WITH_ANOTHER_KIND = "Only two people or two organizations can be merged.";
     /// The answer to a change of a contact that someone else changed since it was read.
     CONTACT_CHANGED = "Someone else has changed this contact in the meantime. Reload it to see their change.";
 }
