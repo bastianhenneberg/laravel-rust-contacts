@@ -56,7 +56,7 @@ export default function Index({ contacts, pages, query, create }: PageProps<'ven
         {
             id: 'organizations',
             header: t('contacts.columns.organizations'),
-            cell: (contact) => contact.organizations.map((name) => <bdi key={name}>{name}</bdi>).reduce(between, []),
+            cell: (contact) => contact.organizations.map((name, at) => <bdi key={at}>{name}</bdi>).reduce(between, []),
             showFrom: 'lg',
             hideable: true,
         },

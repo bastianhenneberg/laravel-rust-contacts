@@ -1,4 +1,4 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, type ReactNode, useId } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -93,6 +93,7 @@ export function ContactForm({
     const errors = form.errors as Record<string, string | undefined>;
     const isPerson = data.kind === 'individual';
     const id = useId();
+    const page = usePage();
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -124,7 +125,7 @@ export function ContactForm({
 
     return (
         <form onSubmit={submit} className="grid gap-8" noValidate>
-            <StaleNotice message={errors.version} reload={cancel} />
+            <StaleNotice message={errors.version} reload={page.url} />
 
             <FormSection title={t('contacts.form.identity')} description={t('contacts.form.identity_description')}>
                 <Field data-invalid={errors.kind ? true : undefined}>
@@ -197,6 +198,7 @@ export function ContactForm({
                                 id={`${id}-email-kind-${at}`}
                                 kinds={EMAIL_KINDS}
                                 words="contacts.email_kinds"
+                                of={item}
                                 value={email.kind}
                                 onChange={(kind) => change('emails', at, { kind })}
                                 error={errors[`emails.${at}.kind`]}
@@ -233,6 +235,7 @@ export function ContactForm({
                                 id={`${id}-phone-kind-${at}`}
                                 kinds={PHONE_KINDS}
                                 words="contacts.phone_kinds"
+                                of={item}
                                 value={phone.kind}
                                 onChange={(kind) => change('phones', at, { kind })}
                                 error={errors[`phones.${at}.kind`]}
@@ -348,6 +351,7 @@ function KindField<K extends string>({
     id,
     kinds,
     words,
+    of,
     value,
     onChange,
     error,
@@ -355,6 +359,8 @@ function KindField<K extends string>({
     id: string;
     kinds: K[];
     words: 'contacts.email_kinds' | 'contacts.phone_kinds' | 'contacts.address_kinds';
+    /** The entry whose type it is, which names the field for a screen reader. */
+    of: string;
     value: K;
     onChange: (kind: K) => void;
     error?: string;
@@ -365,7 +371,12 @@ function KindField<K extends string>({
         <Field data-invalid={invalid(error)} className="sm:w-44">
             <FieldLabel htmlFor={id}>{t('contacts.form.type')}</FieldLabel>
             <Select value={value} onValueChange={(kind) => onChange(kind as K)}>
-                <SelectTrigger id={id} className="w-full" aria-invalid={invalid(error)}>
+                <SelectTrigger
+                    id={id}
+                    className="w-full"
+                    aria-label={t('contacts.form.type_of', { item: of })}
+                    aria-invalid={invalid(error)}
+                >
                     <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -449,6 +460,7 @@ function AddressFields({
                     id={`${id}-kind`}
                     kinds={ADDRESS_KINDS}
                     words="contacts.address_kinds"
+                    of={item}
                     value={address.kind}
                     onChange={(kind) => onChange({ kind })}
                     error={errors('kind')}

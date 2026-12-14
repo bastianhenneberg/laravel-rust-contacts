@@ -9,6 +9,7 @@ import { ada, choices, inLocale, words } from '../ui';
 
 const store = vi.spyOn(router, 'post');
 const update = vi.spyOn(router, 'put');
+const visit = vi.spyOn(router, 'visit');
 const scrolled = vi.fn();
 Element.prototype.scrollIntoView = scrolled;
 
@@ -67,6 +68,13 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
         );
 
         expect(screen.queryByLabelText(t('contacts.form.phone', { position: 1 }))).toBeNull();
+        expect(
+            (
+                screen.getByRole('combobox', {
+                    name: t('contacts.form.type_of', { item: t('contacts.form.address', { position: 1 }) }),
+                }) as HTMLSelectElement
+            ).value,
+        ).toBe('main');
     });
 
     it('saves a change at the version it was read at, and shows the errors of each field', async () => {
@@ -134,5 +142,8 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
         expect(screen.getByText('Changed meanwhile.')).toBeTruthy();
         expect(document.activeElement).toBe(screen.getByRole('alert'));
         expect(scrolled).toHaveBeenCalledWith({ block: 'center' });
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.stale.reload') }));
+
+        expect(visit).toHaveBeenCalledWith('/crm/contacts/7/edit', { preserveState: false });
     });
 });

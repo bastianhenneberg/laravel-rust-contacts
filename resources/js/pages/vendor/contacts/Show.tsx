@@ -95,8 +95,8 @@ export default function Show({
             <div className="grid gap-8 md:grid-cols-2">
                 <Section title={t('contacts.show.emails')}>
                     <List
-                        items={contact.emails.map((email) => ({
-                            key: email.address,
+                        items={contact.emails.map((email, at) => ({
+                            key: String(at),
                             kind: t(`contacts.email_kinds.${email.kind}`),
                             value: (
                                 <a
@@ -112,8 +112,8 @@ export default function Show({
                 </Section>
                 <Section title={t('contacts.show.phones')}>
                     <List
-                        items={contact.phones.map((phone) => ({
-                            key: phone.uri,
+                        items={contact.phones.map((phone, at) => ({
+                            key: String(at),
                             kind: t(`contacts.phone_kinds.${phone.kind}`),
                             value: (
                                 <a

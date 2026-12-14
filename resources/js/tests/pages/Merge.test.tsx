@@ -82,11 +82,15 @@ describe.each(['de', 'en'])('Merge (%s)', (locale) => {
                 .getAttribute('href'),
         ).toBe('/crm/contacts/7/merges/create?search=lovelace&from=8');
         expect(screen.queryByRole('button', { name: t('contacts.merge.confirm') })).toBeNull();
+        expect(screen.queryByRole('link', { current: true })).toBeNull();
     });
 
     it('shows both sides and the result, and merges at the versions they were read at', async () => {
         show(true);
 
+        expect(
+            screen.getByRole('link', { current: true, name: t('contacts.merge.choose', { name: 'A. Lovelace' }) }),
+        ).toBeTruthy();
         expect(screen.getByRole('region', { name: t('contacts.merge.result') }).textContent).toContain(
             'a.lovelace@example.org',
         );

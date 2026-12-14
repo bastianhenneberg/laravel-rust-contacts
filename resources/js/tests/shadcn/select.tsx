@@ -19,6 +19,7 @@ export function Select({
     return (
         <select
             id={trigger.id as string | undefined}
+            aria-label={trigger['aria-label'] as string | undefined}
             aria-invalid={trigger['aria-invalid'] as boolean | undefined}
             value={value}
             disabled={disabled}

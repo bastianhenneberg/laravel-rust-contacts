@@ -67,7 +67,11 @@ export default function Merge({
                                         size="sm"
                                         asChild
                                     >
-                                        <Link href={candidate.choose} preserveScroll>
+                                        <Link
+                                            href={candidate.choose}
+                                            preserveScroll
+                                            aria-current={candidate.id === from?.id ? 'true' : undefined}
+                                        >
                                             {t('contacts.merge.choose', { name: candidate.display_name })}
                                         </Link>
                                     </Button>
