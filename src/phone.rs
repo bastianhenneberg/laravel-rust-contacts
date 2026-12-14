@@ -178,9 +178,9 @@ enum Reading {
 /// that country's trunk prefix from another country's number: `0039 06 …` from Germany would become `+39 6 …`. As
 /// libphonenumber does, the number starts at its first digit or `+`, so `Tel. 0039 …` is one too.
 ///
-/// A number starting with `00` is also read with `00` as `+`, the way much of the world dials, where the default
-/// country's prefix is another: Thailand's `00[1-9]` takes a carrier's digit, and Indonesia's `00[89]` doesn't
-/// match `0064` at all.
+/// A number starting with `00` is also read with `00` as `+`, the way much of the world dials. Where that is the
+/// default country's prefix too, both readings are the same number; where it isn't, they may differ: Thailand's
+/// `00[1-9]` takes a carrier's digit, and Indonesia's `00[89]` doesn't match `0064` at all.
 fn readings(text: &str, default_country: CountryCode) -> Vec<Reading> {
     let number = text.trim_start_matches(|character: char| character != '+' && !character.is_ascii_digit());
     if number.starts_with('+') {
@@ -206,7 +206,7 @@ fn readings(text: &str, default_country: CountryCode) -> Vec<Reading> {
         Some(length) => after_digits(length).into_iter().collect(),
         None => vec![Reading::National],
     };
-    if digits_only.starts_with("00") && prefix != Some(2) {
+    if digits_only.starts_with("00") {
         readings.extend(after_digits(2));
     }
     readings
