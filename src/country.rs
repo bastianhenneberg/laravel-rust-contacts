@@ -72,7 +72,7 @@ impl<'de> Deserialize<'de> for CountryCode {
 }
 
 /// The codes ISO 3166-1 assigns, sorted, as the ISO 3166 Maintenance Agency publishes them (via Debian's iso-codes
-/// 4.20).
+/// 4.20.1).
 pub(crate) const ASSIGNED: &[&str] = &[
     "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX", "AZ", "BA", "BB", "BD",
     "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ", "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA",

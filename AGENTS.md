@@ -58,5 +58,8 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   it; `cargo deny check` stays green, and an ignored advisory says why and when it goes.
 - No dead code, leftovers or comments that narrate the code; comments only for a non-obvious *why*.
 - Every text exists in English and German.
+- The country codes in `src/country.rs` follow Debian's iso-codes (`iso_3166-1.json`), which follows the ISO 3166
+  Maintenance Agency. When a release of iso-codes assigns or withdraws a code, update `ASSIGNED` and its version in
+  the comment above it, and name the change in `CHANGELOG.md`; the tests check that the list stays sorted and complete.
 - Semver: anything public (types, functions, routes, page props, translation keys, tables) changes only in a new minor
   version while the crate is 0.x, with a `CHANGELOG.md` entry.
