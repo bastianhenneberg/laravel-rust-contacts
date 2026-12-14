@@ -19,7 +19,8 @@ use crate::ParseError;
 /// its ASCII form, as browsers show it, so `pаypal.com` with a Cyrillic `а` is written `xn--pypal-4ve.com` and
 /// can't pass for `paypal.com`. A label in one script that looks like an ASCII one, such as `раураӏ` in Cyrillic
 /// alone, stays in ASCII too: its skeleton, the form UTS #39 gives every character that can be confused with
-/// another, is ASCII.
+/// another, is ASCII. Under a top-level domain in its own script, as in `сосо.рф`, it is shown in Unicode, as
+/// browsers show it.
 ///
 /// ```
 /// use laravel_rust_contacts::EmailAddress;
@@ -66,7 +67,10 @@ impl EmailAddress {
             ascii_domain.as_bytes(),
             AsciiDenyList::STD3,
             Hyphens::Allow,
-            |label, _, _| keeps_to_restrictive_scripts(label) && !looks_like_ascii(label),
+            |label, top_level_domain, _| {
+                keeps_to_restrictive_scripts(label)
+                    && (!looks_like_ascii(label) || shares_its_script_with(label, top_level_domain))
+            },
         );
 
         Ok(Self {
@@ -105,6 +109,16 @@ const MIXABLE_SCRIPTS: [&[Script]; 3] = [
 /// Whether a domain label keeps to one script, or to one of the [`MIXABLE_SCRIPTS`]. Digits, hyphens and marks
 /// (the scripts Common and Inherited) go with any script.
 fn keeps_to_restrictive_scripts(label: &[char]) -> bool {
+    let scripts = scripts(label);
+    scripts.len() <= 1
+        || MIXABLE_SCRIPTS
+            .iter()
+            .any(|mixable| scripts.iter().all(|script| mixable.contains(script)))
+}
+
+/// The scripts of a label's letters, sorted and each once. Digits, hyphens and marks (the scripts Common and
+/// Inherited) have none of their own.
+fn scripts(label: &[char]) -> Vec<Script> {
     let script_of = CodePointMapData::<Script>::new();
     let mut scripts: Vec<Script> = label
         .iter()
@@ -113,10 +127,14 @@ fn keeps_to_restrictive_scripts(label: &[char]) -> bool {
         .collect();
     scripts.sort_unstable();
     scripts.dedup();
-    scripts.len() <= 1
-        || MIXABLE_SCRIPTS
-            .iter()
-            .any(|mixable| scripts.iter().all(|script| mixable.contains(script)))
+    scripts
+}
+
+/// Whether a label is written in the one script, other than Latin, of its top-level domain, as `сосо` in
+/// `сосо.рф`: there, looking like ASCII is no reason to hide it, as browsers don't either.
+fn shares_its_script_with(label: &[char], top_level_domain: &[char]) -> bool {
+    let scripts = scripts(label);
+    scripts.len() == 1 && scripts[0] != Script::Latin && scripts == self::scripts(top_level_domain)
 }
 
 /// Whether a label beyond ASCII could be taken for an ASCII one: its skeleton (UTS #39, section 4) is ASCII.
@@ -259,6 +277,7 @@ mod tests {
             "a@рау.com",
             "a@ехсе.com",
             "a@ı.com",
+            "a@сосо.com",
         ] {
             let address = parse(text);
             assert!(address.as_str().is_ascii(), "{text:?} shows as {:?}", address.as_str());
@@ -267,8 +286,16 @@ mod tests {
     }
 
     #[test]
+    fn a_label_that_looks_like_ascii_stays_in_ascii_under_a_top_level_domain_of_another_script() {
+        assert_eq!(parse("a@сосо.ελ").as_str(), "a@xn--n1aahb.ελ");
+        assert_eq!(parse("a@ı.рф").as_str(), "a@xn--cfa.рф");
+    }
+
+    #[test]
     fn a_label_in_one_script_or_a_mix_uts_39_allows_is_shown_in_unicode() {
         for text in [
+            "info@сосо.рф",
+            "info@рау.рф",
             "info@bücher.de",
             "info@пример.рф",
             "info@例え.テスト",
