@@ -1,16 +1,15 @@
 [package]
 name = "laravel-rust-contacts"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "An address book for Laravel for Rust applications: people and organizations with their email addresses, phone numbers and postal addresses."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-contacts"
+documentation = "https://docs.rs/laravel-rust-contacts"
 readme = "README.md"
 keywords = ["laravel", "contacts", "address-book", "vcard", "crm"]
 categories = ["web-programming"]
-# Until its first release, the crate lives in a private repository.
-publish = false
 include = [
     "/src/**",
     "/database/**",

@@ -1,14 +1,217 @@
 # Laravel Rust Contacts
 
-Ein Adressbuch für Laravel-for-Rust-Anwendungen: Personen und Organisationen mit ihren E-Mail-Adressen,
-Telefonnummern und Anschriften, in der eigenen Datenbank der Anwendung.
+Ein Adressbuch für Anwendungen mit [Laravel for Rust](https://laravel.com/rust/docs): Personen und Organisationen mit
+ihren E-Mail-Adressen, Telefonnummern und Anschriften, in der eigenen Datenbank der Anwendung.
 
-Dies ist ein Community-Paket. Es wird nicht von Laravel gemacht, gepflegt oder empfohlen. English: [README.md](README.md)
+Dies ist ein Community-Paket. Es wird nicht von Laravel gemacht, gepflegt oder empfohlen. English:
+[README.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/README.md).
 
-**In Entwicklung.** Es ist noch nichts veröffentlicht. Bisher enthält die Crate die Werte eines Kontakts, seine
-Tabellen, das Anlegen, Ändern, Löschen, Lesen, Suchen und Zusammenführen von Kontakten sowie ihre JSON-Routen, Seiten
-und Konsolenbefehle; MCP-Werkzeuge folgen. Sicherheitslücken bitte melden, wie in
+**Frühe Version.** Das Paket ist jung, seine API kann sich vor 1.0 noch ändern. Die Versionen folgen semver: Eine
+Änderung, die Ihren Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Hinweis in CHANGELOG.md. Dazu
+gehört, was Ihr Code neben der Rust-API liest und schreibt: das JSON, mit dem Routen und Werkzeuge antworten, Namen und
+Argumente der MCP-Werkzeuge, die Namen in `MESSAGES`, die Props der Seiten und die Tabellen und Spalten, die eigene
+Abfragen und Fremdschlüssel nutzen. Sicherheitslücken bitte vertraulich melden, wie in
 [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md) beschrieben.
+
+```rust,ignore
+use laravel_rust_contacts::ContactsServiceProvider;
+
+providers.add(ContactsServiceProvider::new());
+routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<User>));
+```
+
+- **Werte, die nicht falsch sein können.** Art, E-Mail-Adressen, Telefonnummern und Länder eines Kontakts sind Typen,
+  die nur durch Einlesen entstehen: `040 123456` und `+49 (0) 40 123456` sind eine Nummer, gespeichert in E.164.
+- **Eine Suche, die Menschen findet.** Groß- und Kleinschreibung und Akzente zählen nicht, `mueller` findet `Müller`,
+  eine Nummer wird gefunden, wie auch immer sie geschrieben wurde, gleich auf PostgreSQL, MySQL, MariaDB und SQLite.
+- **Keine verlorene Änderung.** Jede Änderung nennt die Version, auf der sie gemacht wurde, sperrt den Kontakt und wird
+  abgelehnt, wenn ihn inzwischen jemand geändert hat.
+- **Die Anwendung behält das Wort.** Typisierte Ereignisse in der Transaktion der Änderung: ein Löschen ablehnen, die
+  eigenen Zeilen nach dem Zusammenführen auf den bleibenden Kontakt zeigen lassen, das Audit-Log schreiben.
+- **Zusammenführen und Export.** Zwei Kontakte werden einer, ohne dass etwas verloren geht; ein Kontakt geht ganz als
+  vCard 4.0 oder JSContact hinaus, für eine Anfrage nach der DSGVO.
+- **Ihre Benutzer, Ihre Regeln.** Das Paket kennt keine Rollen: Der Benutzertyp der Anwendung sagt, wer was darf,
+  gefragt, bevor eine Eingabe gelesen wird.
+- **Seiten, JSON, Konsole und MCP.** Dieselben Funktionen hinter den Inertia-Seiten, den JSON-Antworten, den Befehlen
+  `contacts:*` und, mit `mcp`, den Werkzeugen für MCP-Clients.
+
+## Voraussetzungen
+
+- Rust 1.99 oder neuer
+- `laravel-rust` 0.3 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der
+  Schalter steht
+- PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen. Auf PostgreSQL brauchen die Migrationen
+  einen Datenbankbenutzer, der die Erweiterung `pg_trgm` anlegen darf (siehe
+  [Kontakte in der Datenbank der Anwendung](#kontakte-in-der-datenbank-der-anwendung))
+- Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
+  und die [shadcn/ui](https://ui.shadcn.com)-Komponenten `alert`, `badge`, `button`, `dialog`, `field`, `input`,
+  `select` und `textarea`
+- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9
+
+| Feature | Vorgabe | Was es tut |
+| --- | --- | --- |
+| `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel contacts:ui`. Ohne es antworten dieselben Routen mit JSON. |
+| `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Contacts` (`ContactsListed`, `ContactsShown`, …), für eine Anwendung, die eigene Seiten gegen das JSON schreibt. `ui` bringt es mit. |
+| `mcp` | nein | Die Werkzeuge des Adressbuchs für MCP-Clients, auf `laravel-rust-mcp-access`. |
+
+## 1. Installieren
+
+```sh
+cargo add laravel-rust-contacts                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
+cargo add laravel-rust-contacts --features ui     # mit den Seiten
+cargo add laravel-rust-contacts --features ui,mcp # und den Werkzeugen für MCP-Clients
+```
+
+Mit `ui` danach `laravel contacts:ui` ausführen: Der Befehl schreibt die Seiten nach `resources/js` (siehe
+[Seiten](#seiten)). Fehlt eine shadcn/ui-Komponente, die sie brauchen, schreibt er nichts und nennt die fehlenden, etwa:
+
+```sh
+npx shadcn@latest add alert badge button dialog field input select textarea
+```
+
+## 2. Den Provider registrieren
+
+```rust,ignore
+use laravel_rust_contacts::{ContactsServiceProvider, CountryCode};
+
+Application::configure().with_providers(|providers| {
+    providers.add(ContactsServiceProvider::new());
+});
+```
+
+Eine Telefonnummer ohne Landesvorwahl gehört nach Deutschland, solange kein anderes Land genannt ist:
+`ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?)`.
+
+## 3. Migrieren
+
+```sh
+laravel migrate
+```
+
+Das legt `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations` und
+`contact_merges` an, auf PostgreSQL dazu die Erweiterung `pg_trgm`.
+
+## 4. Benutzer anbinden
+
+`ContactsUser` für den Benutzertyp umsetzen. Das Paket fragt ihn auf jeder Route, in jedem Werkzeug und auf jeder
+Seite, bevor es eine Eingabe liest; ein entzogenes Recht wirkt so sofort. Mit
+[`laravel-rust-permissions`](https://crates.io/crates/laravel-rust-permissions) je Recht eine Berechtigung erklären und
+die Gruppe in den Katalog aufnehmen:
+
+```rust,ignore
+use laravel_rust_contacts::{ContactAbility, ContactsMessage, ContactsUser};
+use laravel_rust_localization::trans;
+use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, permission};
+
+pub const VIEW_CONTACTS: Permission = permission!("contacts.view");
+pub const CREATE_CONTACTS: Permission = permission!("contacts.create");
+pub const UPDATE_CONTACTS: Permission = permission!("contacts.update");
+pub const DELETE_CONTACTS: Permission = permission!("contacts.delete");
+pub const MERGE_CONTACTS: Permission = permission!("contacts.merge");
+pub const EXPORT_CONTACTS: Permission = permission!("contacts.export");
+
+pub const CONTACTS: PermissionGroup = PermissionGroup::new(
+    "permissions.groups.contacts",
+    &[VIEW_CONTACTS, CREATE_CONTACTS, UPDATE_CONTACTS, DELETE_CONTACTS, MERGE_CONTACTS, EXPORT_CONTACTS],
+);
+
+impl ContactsUser for User {
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let permission = match ability {
+            ContactAbility::View => &VIEW_CONTACTS,
+            ContactAbility::Create => &CREATE_CONTACTS,
+            ContactAbility::Update => &UPDATE_CONTACTS,
+            ContactAbility::Delete => &DELETE_CONTACTS,
+            ContactAbility::Merge => &MERGE_CONTACTS,
+            ContactAbility::Export => &EXPORT_CONTACTS,
+            _ => return Ok(false),
+        };
+        self.has_permission(permission).await
+    }
+
+    fn translate(&self, message: ContactsMessage) -> String {
+        let key = format!("validation.{}", message.name);
+        match trans(&key) {
+            missing if missing == key => message.english.to_owned(),
+            translated => translated,
+        }
+    }
+}
+```
+
+`ContactAbility` ist `#[non_exhaustive]`: Ein Recht, das eine spätere Version hinzufügt, wird abgelehnt, bis die
+Anwendung es nennt. Jede Route verlangt `View`, weil jede mit Kontakten antwortet; eine Rolle, die Kontakte ändern darf,
+braucht also auch `contacts.view`. `links`, `export_sections` und `translate` haben eine Vorgabe;
+[Wer was darf](#wer-was-darf) sagt, wofür sie da sind.
+
+## 5. Was nur die Anwendung weiß
+
+Wohin das Adressbuch kommt und hinter welches Präfix, entscheidet die Anwendung:
+
+```rust,ignore
+routing.web(|route| {
+    route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
+});
+```
+
+Unter dem Präfix liegen `/contacts` und die Routen, die [Die Routen](#die-routen) aufzählt. Sie melden Gäste über das
+`Authenticate` des Frameworks an und antworten `403`, wem `may` es verweigert. Ein Client, der JSON verlangt, bekommt
+JSON, mit oder ohne `ui`.
+
+`laravel_rust_contacts::menu::<User>().await?` liefert die Seite des Adressbuchs für das Menü, mit dem
+Beschriftungsschlüssel `contacts.title`, Link und Schalter, solange das Adressbuch eingeschaltet ist; zeigen, wem
+`may(ContactAbility::View)` Ja sagt.
+
+Mit `ui` die Tabelle der Anwendung einmal um jede Seite an die Seiten geben, etwa in der Komponente, die auch den
+anderen Paketen ihre Tabelle gibt; die Importe sind die des React-Starter-Kits. Die beschreiben ihre Filter als Daten,
+eine Suche und Auswahlen, damit die Tabelle sie als ihre eigenen zeichnet:
+
+```tsx
+import { DataTable } from '@/components/data-table/data-table';
+import { DataTableSearch, DataTableSelect } from '@/components/data-table/filters';
+import { type ContactsTableProps, ContactsUi } from '@/vendor/contacts/ui';
+
+function ContactsTable<T extends object>({ filters, ...table }: ContactsTableProps<T>) {
+    return (
+        <DataTable
+            {...table}
+            filters={filters?.map((filter) =>
+                filter.kind === 'search' ? (
+                    <DataTableSearch key="search" label={filter.label} />
+                ) : (
+                    <DataTableSelect
+                        key={filter.name}
+                        name={filter.name}
+                        label={filter.label}
+                        options={filter.options}
+                        clears={filter.clears}
+                    />
+                ),
+            )}
+        />
+    );
+}
+
+<ContactsUi DataTable={ContactsTable}>{page}</ContactsUi>;
+```
+
+Die Texte der Toasts, die die Seiten zeigen, `toasts` aus `@/vendor/contacts/toasts`, dort laden, wo die Anwendung ihre
+Toasts zeigt, wie für die anderen Pakete. Danach `laravel wayfinder:generate` ausführen.
+
+## 6. Übersetzen
+
+Die Seiten bringen ihre Texte auf Deutsch und Englisch mit. Was der Server sagt, kommt nur so in der Sprache des
+Benutzers, wie die Anwendung es übersetzt:
+
+- `MESSAGES` unter ihren Namen als Validierungsmeldungen registrieren, etwa mit `laravel-rust-localization` je Eintrag
+  `localization.add_validation_template(name, english)`, und jeden Namen in den `validation`-Übersetzungen übersetzen;
+  `ContactsUser::translate` gibt sie an die Werkzeuge und den Konflikthinweis. Unübersetzt erscheinen sie englisch.
+- Die Beschriftung des Menüs ist der Schlüssel `contacts.title`: ihn in den Übersetzungen nennen und seine Gruppe mit
+  den Seiten teilen.
+- Die Beschriftungen der Rechte, `permissions.groups.contacts`, `permissions.contacts.view` und die anderen, gehören der
+  Anwendung, wie die aller ihrer Rechte.
+
+Das Adressbuch ist von Anfang an eingeschaltet. Der [Schalter](#der-schalter) schaltet seine Routen und Werkzeuge aus.
 
 ## Die Werte eines Kontakts
 
@@ -71,12 +274,12 @@ noch Kunde ist, hört auf `DeletingContact`: Es kommt, bevor etwas gelöscht wir
 
 Eine Suche übergeht Groß- und Kleinschreibung und Akzente und liest `ß` als `ss`: `muller` und `mueller` finden
 `Müller`. Nur die ersten zehn Wörter ihres Texts zählen, jedes mit seinen ersten hundert Zeichen, damit kein Text die
-Datenbank lange beschäftigt. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit der
-Verkehrsausscheidungsziffer des Standardlands: `040 123` findet `+49 40 123456`. Die Kontakte kommen in der Reihenfolge
-ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie angelegt wurden.
-`condition()` findet genau die Kontakte, die die Suche findet, gleich gefaltet und maskiert: So durchsucht eine Liste der
-eigenen Datensätze der Anwendung, etwa ihrer Kunden, diese nach ihrem Kontakt wie das Adressbuch, ohne eine zweite Kopie
-der Faltung.
+Datenbank lange beschäftigt. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit
+der Verkehrsausscheidungsziffer des Standardlands: `040 123` findet `+49 40 123456`. Die Kontakte kommen in der
+Reihenfolge ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie angelegt wurden.
+`condition()` findet genau die Kontakte, die die Suche findet, gleich gefaltet und maskiert: So durchsucht eine Liste
+der eigenen Datensätze der Anwendung, etwa ihrer Kunden, diese nach ihrem Kontakt wie das Adressbuch, ohne eine zweite
+Kopie der Faltung.
 
 Namen, Notizen und die Zeilen einer Anschrift sind `PersonalText`, das sich wie ein `str` liest. Die Debug-Ausgabe
 eines Kontakts, seiner Ereignisse und eines `WrittenContact` zeigt nichts Persönliches; wer eines davon loggt, loggt
@@ -147,30 +350,10 @@ einigen zeigen. Für den Kontakt, wie er nach der Änderung ist, erneut exportie
 
 ## Wer was darf
 
-Das Paket kennt keine Rollen. Es fragt den Benutzertyp der Anwendung, der `ContactsUser` umsetzt, bei jeder Anfrage,
-bevor es eine Eingabe liest:
-
-```rust
-impl ContactsUser for User {
-    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
-        let permission = match ability {
-            ContactAbility::View => &VIEW_CONTACTS,
-            ContactAbility::Create => &CREATE_CONTACTS,
-            ContactAbility::Update => &UPDATE_CONTACTS,
-            ContactAbility::Delete => &DELETE_CONTACTS,
-            ContactAbility::Merge => &MERGE_CONTACTS,
-            ContactAbility::Export => &EXPORT_CONTACTS,
-            _ => return Ok(false),
-        };
-        self.has_permission(permission).await
-    }
-}
-```
-
-Mit laravel-rust-permissions beantwortet das eine Gruppe `contacts` mit `contacts.view`, `contacts.create`,
-`contacts.update`, `contacts.delete`, `contacts.merge` und `contacts.export`. Wer `View` darf, sieht alle Kontakte, und
-jede Route verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu, eine Rolle, die Kontakte
-ändern darf, braucht also auch `contacts.view`. Drei weitere Methoden haben eine Vorgabe:
+Das Paket kennt keine Rollen. Es fragt den Benutzertyp der Anwendung, der `ContactsUser` umsetzt (siehe
+[4. Benutzer anbinden](#4-benutzer-anbinden)), bei jeder Anfrage, bevor es eine Eingabe liest. Wer `View` darf, sieht
+alle Kontakte, und jede Route verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu. Drei
+Methoden haben eine Vorgabe:
 
 - `links(&ids)`: was die Anwendung neben jedem Kontakt zeigt, etwa „Kunde K-10023“ mit dem Weg zum Kunden, als
   `ContactLink::new(label, href)`. Einmal für eine ganze Seite gefragt, also mit einer Abfrage je Art von Link
@@ -235,9 +418,29 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 ```
 
-Die Werkzeuge fragen die Person, nicht den Token. Lassen Ihre Tokens jemanden weniger tun als im Browser, etwa einen
+Der Bereich ist einer der Anwendung, wie die ihrer eigenen Werkzeuge: Ihr `McpHolder` sagt in `may_reach`, wer ihn
+erreicht, etwa wer `contacts.view` hat, und ein Dienstkonto, das keine Person ist, braucht ihn nicht. Die Werkzeuge
+fragen die Person, nicht den Token. Lassen Ihre Tokens jemanden weniger tun als im Browser, etwa einen
 Super-Admin, der seine Sonderrechte nur über einen Token hat, der ihm dafür einen Bereich öffnet, antworten Sie in
 `may`, `links` und `export_sections` so, wie der Token der laufenden Anfrage ihn handeln lässt.
+`laravel_rust_api_tokens::current_token()` gibt diesen Token, mit den Fähigkeiten, die sein Inhaber noch vergeben darf,
+und `None` in einer Anfrage ohne Token, etwa im Browser. Hier hat ein Super-Admin seine Sonderrechte über einen Token
+nur, wenn der den Bereich `super_admin` der Anwendung öffnet, sonst nur, was seine Rollen geben:
+
+```rust,ignore
+use laravel_rust_api_tokens::current_token;
+
+impl ContactsUser for User {
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let permission = /* die Berechtigung zu `ability`, wie in 4. Benutzer anbinden */;
+        // Über einen Token die Sonderrechte nur mit dem Bereich `super_admin`; `permissions()` hält die der Rollen.
+        if self.is_super_admin && current_token().await.is_none_or(|token| token.can(SUPER_ADMIN)) {
+            return Ok(true);
+        }
+        Ok(self.permissions().await?.contains(permission))
+    }
+}
+```
 
 | Werkzeug | Recht | Argumente | Antwort |
 |---|---|---|---|
@@ -295,15 +498,8 @@ Crate sind.
 Die Seiten lesen ihre Props aus `@/wayfinder/pages`, das `laravel wayfinder:generate` aus den Rust-Typen der Crate
 schreibt; ihre Namen beginnen mit `Contacts`. `WayfinderServiceProvider` registrieren und nach `laravel contacts:ui`
 `laravel wayfinder:generate` ausführen, wie für die eigenen Seiten. Ihre Liste zeichnen sie mit der Tabelle der
-Anwendung; die einmal um jede Seite geben:
-
-```tsx
-import { ContactsUi } from '@/vendor/contacts/ui';
-
-<ContactsUi DataTable={DataTable}>{page}</ContactsUi>;
-```
-
-Die Tabelle bekommt die Spalten, Zeilen, `query`, `pages` und Filter (`search` und `select`), die die Liste ihr gibt.
+Anwendung, die `ContactsUi` ihnen gibt (siehe [5. Was nur die Anwendung weiß](#5-was-nur-die-anwendung-weiß)): Sie
+bekommt die Spalten, Zeilen, `query`, `pages` und Filter (`search` und `select`), die die Liste ihr gibt.
 Nach einer Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa `{ "type": "success", "message":
 "contacts.toasts.saved" }`; `vendor/contacts/toasts.ts` hält die Texte für die Stelle, an der die Anwendung ihre Toasts
 zeigt. Eine Änderung auf einer älteren Version kommt mit dem Konflikt unter `errors.version` zu ihrem Formular zurück,
@@ -336,8 +532,28 @@ Die Routen und Werkzeuge des Adressbuchs haben einen Schalter, das Feature-Flag 
 es ausgeschaltet wird. Aus antwortet jede Route `404`, und die Werkzeuge fehlen; die Kontakte bleiben, und die
 Funktionen oben arbeiten trotzdem.
 
+## Ohne Inertia
+
+Das Feature `ui` weglassen: Dieselben Routen antworten mit JSON für eigene Seiten (siehe [Die Routen](#die-routen)), und
+`find`, `search`, `people_at`, `create`, `update`, `delete`, `merge`, `affiliate` und `export` stehen eigenen Handlern
+zur Verfügung, jeweils so, wie die Routen sie nutzen. Mit `typescript` kommen die Typen, die die Seiten zeigen, auch als
+TypeScript. Die Crate bringt dann kein Inertia, keine Seiten und kein `contacts:ui` mit.
+
+## Aktualisieren
+
+Nach `cargo update` mit `ui` erst `laravel contacts:ui`, dann `laravel wayfinder:generate` ausführen, damit die Seiten
+in `resources/js` zur neuen Version passen; `assert_ui_current` scheitert, bis das geschehen ist. Eine neue
+Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
+
 ## Grenzen
 
+- Ein Export liest die Listen eines Kontakts nacheinander, nicht in einem Schnappschuss: Das Framework bietet für eine
+  Transaktion keine Isolationsstufe wie `REPEATABLE READ` an, eine Änderung im selben Moment kann also nur in einem Teil
+  der Listen stehen. Nach der Änderung noch einmal exportieren.
+- Ein Text enthält kein Steuerzeichen, ein Name kein Bidi-Steuerzeichen: Daten von anderswo, die welche haben, etwa aus
+  einem älteren Adressbuch, werden unter dem Feld abgelehnt (`contacts_text_control_character`,
+  `contacts_name_turned_around`), bis sie bereinigt sind. Zeilenumbrüche und Tabs bleiben in einer Notiz und der
+  Zusatzzeile einer Anschrift.
 - Auf PostgreSQL nutzt eine Suche einen Trigramm-Index. MySQL, MariaDB und SQLite haben keinen Index für eine Suche
   innerhalb von Wörtern und lesen jeden Kontakt; bei Zehntausenden Kontakten PostgreSQL nehmen.
 - Kontakte werden nach ihren gefalteten Namen in der Sortierung der Datenbank geordnet: Namen mit Satzzeichen oder in
@@ -345,7 +561,6 @@ Funktionen oben arbeiten trotzdem.
 - Ein kyrillisches Label, das wie ein ASCII-Label aussieht, erscheint unter einer kyrillischen Top-Level-Domain in
   Unicode, wie Browser es zeigen: `a@раураӏ.com.рф` erscheint als `a@раураӏ.com.рф` und liest sich wie `paypal.com`
   mit `.рф` dahinter.
-
 - `EmailAddress` lehnt eine Art Adresse ab, die die `email`-Regel des Frameworks annimmt: eine mit einem Zeichen, das
   man nicht sieht oder das den Text umdreht, etwa ein Leerzeichen ohne Breite oder ein Rechts-nach-links-Override, weil
   sie als andere Adresse erschiene.

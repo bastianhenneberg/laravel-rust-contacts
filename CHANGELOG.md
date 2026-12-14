@@ -3,33 +3,12 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0 – 2026-12-14
 
-### Changed
-
-- The merge page's description addresses its reader in German as "du", as the applications that show it do, instead of
-  "Sie", which no other text of the address book used.
+First release.
 
 ### Added
 
-- `Search::condition`: a search as a condition on the table `contacts`, which finds exactly what the search finds, folded
-  and escaped alike, for an application's own records by their contact, such as
-  `Customer::contact.exists_where(search("müller").condition().await?)`.
-- `contact_url::<U>(id)`: the address of a contact's page, for a link from an application's own record.
-- `ContactsHolder` and the README say that the tools ask the person behind a token, so that an application whose
-  tokens narrow what someone may do answers as the token lets them act.
-- `export`: everything the address book holds about a contact as one file, for a request for access (GDPR Art. 15) or
-  for taking the data elsewhere (Art. 20), as vCard 4.0 (RFC 6350) or JSContact (RFC 9553), mapped as RFC 9555
-  converts one into the other: names, channels with kind and order, postal addresses, note, organizations with the
-  function there or an organization's people (at most `PEOPLE_EXPORTED`), and the UIDs of the contacts merged into it.
-  `ContactsUser::export_sections` adds what the application holds, `ContactExported` tells it who exported in which
-  format before the file leaves. The ability `ContactAbility::Export`, the route `GET /contacts/{contact}/export`
-  (`Cache-Control: no-store`, a file name without personal data), the MCP tool `contacts_export`, the command
-  `contacts:export` and, with `ui`, the button "Export" on a contact's page.
-- A text a contact is written with holds no control character, a note and an address's extra line no other than line
-  breaks and tabs, and a name no bidi embedding, override or isolate: `422` with `contacts_text_control_character` or
-  `contacts_name_turned_around` under the field, also through MCP. PostgreSQL refused a NUL with a `500` before, and the
-  other databases kept it.
 - The values of a contact as types, each made only by parsing: `ContactKind` (a person or an organization, stored as
   vCard's `KIND`), `EmailAddress` (as the framework's `email` rule accepts it, with its domain in one form),
   `PhoneNumber` (E.164 and international form, from libphonenumber's metadata; in JSON its `tel:` URI in E.164 form,
@@ -59,6 +38,21 @@ All notable changes to this crate are documented here. The format follows
   `MergingContacts` lets the application point its rows to the contact that stays, or refuse with `MergeRefused`
   (`409`), before anything is written; `ContactsMerged` tells it afterwards. The table `contact_merges` keeps the keys
   of merged contacts: `find`, `find_many` and the new `resolve` follow them.
+- A text a contact is written with holds no control character, a note and an address's extra line no other than line
+  breaks and tabs, and a name no bidi embedding, override or isolate: `422` with `contacts_text_control_character` or
+  `contacts_name_turned_around` under the field, also through MCP.
+- `export`: everything the address book holds about a contact as one file, for a request for access (GDPR Art. 15) or
+  for taking the data elsewhere (Art. 20), as vCard 4.0 (RFC 6350) or JSContact (RFC 9553), mapped as RFC 9555
+  converts one into the other: names, channels with kind and order, postal addresses, note, organizations with the
+  function there or an organization's people (at most `PEOPLE_EXPORTED`), and the UIDs of the contacts merged into it.
+  `ContactsUser::export_sections` adds what the application holds, `ContactExported` tells it who exported in which
+  format before the file leaves. The ability `ContactAbility::Export`, the route `GET /contacts/{contact}/export`
+  (`Cache-Control: no-store`, a file name without personal data), the MCP tool `contacts_export`, the command
+  `contacts:export` and, with `ui`, the button "Export" on a contact's page.
+- `Search::condition`: a search as a condition on the table `contacts`, which finds exactly what the search finds,
+  folded and escaped alike, for an application's own records by their contact, such as
+  `Customer::contact.exists_where(search("müller").condition().await?)`.
+- `contact_url::<U>(id)`: the address of a contact's page, for a link from an application's own record.
 - `routes::<User>`: the address book as JSON under `/contacts`, to list and search, show, add, change, delete and merge
   contacts and to place people at organizations, 25 to a page in a fixed order; the list finds by `search` and gives
   each contact as a list shows it, with its first email address and phone number and its organizations by name. Each
@@ -73,12 +67,13 @@ All notable changes to this crate are documented here. The format follows
   `--force`, and the application's listeners may refuse them as on the routes.
 - With the feature `mcp`, `mcp::tools` gives the address book's tools for MCP clients on laravel-rust-mcp-access, one
   for each route (`contacts_list`, `contacts_show`, `contacts_create`, `contacts_update`, `contacts_delete`,
-  `contacts_merge`, `contacts_people`, `contacts_affiliate`, `contacts_unaffiliate`), asking the person behind the
-  token, through `mcp::ContactsHolder`, what the routes ask, in the same order: the abilities before the arguments,
-  the contact before the rest of them. A change on an older version or a refusal of the application answers as input
-  that doesn't pass, under `version` or `from_version`, `id` or `from`. Their descriptions are in `MESSAGES`.
-  `contacts_list` finds by `search` and gives each contact as the list shows it. Two changes at the same time wait
-  for each other as on the routes; `scripts/concurrency.sh` checks it on PostgreSQL, MySQL, MariaDB and SQLite.
+  `contacts_merge`, `contacts_export`, `contacts_people`, `contacts_affiliate`, `contacts_unaffiliate`), asking the
+  person behind the token, through `mcp::ContactsHolder`, what the routes ask, in the same order: the abilities before
+  the arguments, the contact before the rest of them. A change on an older version or a refusal of the application
+  answers as input that doesn't pass, under `version` or `from_version`, `id` or `from`. Their descriptions are in
+  `MESSAGES`. `contacts_list` finds by `search` and gives each contact as the list shows it. Two changes at the same
+  time wait for each other as on the routes; `scripts/concurrency.sh` checks it on PostgreSQL, MySQL, MariaDB and
+  SQLite.
 - The `ui` feature: the address book's pages, rendered with Inertia from the same routes, which still answer JSON to a
   client that asks for it. The list with its search and a filter by kind, a contact with the names of its
   organizations or people and its possible duplicates, the forms to add and to change a contact, and the merge, which

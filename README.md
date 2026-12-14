@@ -1,14 +1,216 @@
 # Laravel Rust Contacts
 
-An address book for Laravel for Rust applications: people and organizations with their email addresses, phone numbers
-and postal addresses, in the application's own database.
+An address book for applications built with [Laravel for Rust](https://laravel.com/rust/docs): people and
+organizations with their email addresses, phone numbers and postal addresses, in the application's own database.
 
-This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch: [README.de.md](README.de.md)
+This is a community package. It is not made, maintained or endorsed by Laravel. Deutsch:
+[README.de.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/README.de.md).
 
-**In development.** Nothing is released yet. So far the crate holds a contact's values, its tables, adding,
-changing, deleting, reading, searching and merging contacts, its JSON routes, its pages and its console commands; MCP
-tools follow. Report vulnerabilities as described in
+**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that
+breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. That covers what your code reads and
+writes besides the Rust API: the JSON the routes and tools answer, the MCP tools' names and arguments, the names of
+`MESSAGES`, the pages' props, and the tables and columns your own queries and foreign keys use. Report vulnerabilities
+privately as described in
 [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md).
+
+```rust,ignore
+use laravel_rust_contacts::ContactsServiceProvider;
+
+providers.add(ContactsServiceProvider::new());
+routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<User>));
+```
+
+- **Values that can't be wrong.** A contact's kind, email addresses, phone numbers and countries are types made only
+  by parsing: `040 123456` and `+49 (0) 40 123456` are one number, stored in E.164.
+- **A search that finds people.** Case and accents don't count, `mueller` finds `Müller`, a number is found however it
+  was written, the same on PostgreSQL, MySQL, MariaDB and SQLite.
+- **No lost update.** Every change names the version it was made on, locks the contact, and is refused when someone
+  changed it in the meantime.
+- **Your application keeps its say.** Typed events in the change's transaction: refuse a deletion, point your rows to
+  the contact that stays after a merge, write the audit log.
+- **Merging and export.** Two contacts become one without losing anything; a contact goes out whole as vCard 4.0 or
+  JSContact, for a request under the GDPR.
+- **Your users, your rules.** The package knows no roles: your user type says who may do what, asked before any input
+  is read.
+- **Pages, JSON, console and MCP.** The same functions behind the Inertia pages, the JSON answers, the `contacts:*`
+  commands and, with `mcp`, the tools for MCP clients.
+
+## Requirements
+
+- Rust 1.99 or newer
+- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
+  is kept
+- PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all of them. On PostgreSQL the migrations need a
+  database user that may create the `pg_trgm` extension (see [Contacts in the application's
+  database](#contacts-in-the-applications-database))
+- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
+  the [shadcn/ui](https://ui.shadcn.com) components `alert`, `badge`, `button`, `dialog`, `field`, `input`, `select` and
+  `textarea`
+- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9
+
+| Feature | Default | What it does |
+| --- | --- | --- |
+| `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel contacts:ui`. Without it the same routes answer JSON. |
+| `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Contacts` prefix (`ContactsListed`, `ContactsShown`, …), for an application that writes its own pages against the JSON. `ui` brings it along. |
+| `mcp` | no | The address book's tools for MCP clients, on `laravel-rust-mcp-access`. |
+
+## 1. Install
+
+```sh
+cargo add laravel-rust-contacts                   # values, tables, functions, JSON routes, console
+cargo add laravel-rust-contacts --features ui     # with the pages
+cargo add laravel-rust-contacts --features ui,mcp # and the tools for MCP clients
+```
+
+With `ui`, run `laravel contacts:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). While a
+shadcn/ui component they need is missing, it writes nothing and names the ones to add, such as:
+
+```sh
+npx shadcn@latest add alert badge button dialog field input select textarea
+```
+
+## 2. Register the provider
+
+```rust,ignore
+use laravel_rust_contacts::{ContactsServiceProvider, CountryCode};
+
+Application::configure().with_providers(|providers| {
+    providers.add(ContactsServiceProvider::new());
+});
+```
+
+A phone number written without its country code belongs to Germany unless you name another country:
+`ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?)`.
+
+## 3. Migrate
+
+```sh
+laravel migrate
+```
+
+This creates `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations` and
+`contact_merges`, and on PostgreSQL the extension `pg_trgm`.
+
+## 4. Connect users
+
+Implement `ContactsUser` for your user type. The package asks it on every route, tool and page before it reads any
+input, so taking a right away takes effect at once. With
+[`laravel-rust-permissions`](https://crates.io/crates/laravel-rust-permissions), declare a permission for each ability
+and add the group to your catalog:
+
+```rust,ignore
+use laravel_rust_contacts::{ContactAbility, ContactsMessage, ContactsUser};
+use laravel_rust_localization::trans;
+use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, permission};
+
+pub const VIEW_CONTACTS: Permission = permission!("contacts.view");
+pub const CREATE_CONTACTS: Permission = permission!("contacts.create");
+pub const UPDATE_CONTACTS: Permission = permission!("contacts.update");
+pub const DELETE_CONTACTS: Permission = permission!("contacts.delete");
+pub const MERGE_CONTACTS: Permission = permission!("contacts.merge");
+pub const EXPORT_CONTACTS: Permission = permission!("contacts.export");
+
+pub const CONTACTS: PermissionGroup = PermissionGroup::new(
+    "permissions.groups.contacts",
+    &[VIEW_CONTACTS, CREATE_CONTACTS, UPDATE_CONTACTS, DELETE_CONTACTS, MERGE_CONTACTS, EXPORT_CONTACTS],
+);
+
+impl ContactsUser for User {
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let permission = match ability {
+            ContactAbility::View => &VIEW_CONTACTS,
+            ContactAbility::Create => &CREATE_CONTACTS,
+            ContactAbility::Update => &UPDATE_CONTACTS,
+            ContactAbility::Delete => &DELETE_CONTACTS,
+            ContactAbility::Merge => &MERGE_CONTACTS,
+            ContactAbility::Export => &EXPORT_CONTACTS,
+            _ => return Ok(false),
+        };
+        self.has_permission(permission).await
+    }
+
+    fn translate(&self, message: ContactsMessage) -> String {
+        let key = format!("validation.{}", message.name);
+        match trans(&key) {
+            missing if missing == key => message.english.to_owned(),
+            translated => translated,
+        }
+    }
+}
+```
+
+`ContactAbility` is `#[non_exhaustive]`: an ability a later version adds is refused until you name it. Every route needs
+`View`, as each answers with contacts, so a role that may change contacts needs `contacts.view` as well. `links`,
+`export_sections` and `translate` have defaults; [Who may do what](#who-may-do-what) says what they are for.
+
+## 5. What only your application knows
+
+Where the address book goes, and behind which prefix, is yours to choose:
+
+```rust,ignore
+routing.web(|route| {
+    route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
+});
+```
+
+Under the prefix come `/contacts` and the routes [The routes](#the-routes) lists. They sign guests in through the
+framework's `Authenticate` and answer `403` to anyone `may` refuses. A client that asks for JSON gets JSON, with or
+without `ui`.
+
+`laravel_rust_contacts::menu::<User>().await?` lists the address book's page for your menu, with its label key
+`contacts.title`, link and flag, while the address book is switched on; show it to whom `may(ContactAbility::View)` says
+yes.
+
+With `ui`, hand your application's table to the pages once, around every page, such as in the component that hands
+the other packages their table; the imports are those of the React starter kit. They describe their filters as data,
+a search and selects, so your table draws them as its own:
+
+```tsx
+import { DataTable } from '@/components/data-table/data-table';
+import { DataTableSearch, DataTableSelect } from '@/components/data-table/filters';
+import { type ContactsTableProps, ContactsUi } from '@/vendor/contacts/ui';
+
+function ContactsTable<T extends object>({ filters, ...table }: ContactsTableProps<T>) {
+    return (
+        <DataTable
+            {...table}
+            filters={filters?.map((filter) =>
+                filter.kind === 'search' ? (
+                    <DataTableSearch key="search" label={filter.label} />
+                ) : (
+                    <DataTableSelect
+                        key={filter.name}
+                        name={filter.name}
+                        label={filter.label}
+                        options={filter.options}
+                        clears={filter.clears}
+                    />
+                ),
+            )}
+        />
+    );
+}
+
+<ContactsUi DataTable={ContactsTable}>{page}</ContactsUi>;
+```
+
+Load the wording of the toasts the pages flash, `toasts` from `@/vendor/contacts/toasts`, where your application shows
+its toasts, as for the other packages. Then run `laravel wayfinder:generate`.
+
+## 6. Translate
+
+The pages bring their wording in German and English. What the server says comes in the user's language only as you
+translate it:
+
+- Register `MESSAGES` as validation messages under their names, such as with `laravel-rust-localization`'s
+  `localization.add_validation_template(name, english)` for each, and translate each name in your `validation`
+  translations; `ContactsUser::translate` gives them to the tools and the conflict notice. Untranslated, they show in
+  English.
+- The menu's label is the key `contacts.title`: name it in your translations and share its group with the pages.
+- The permissions' labels, `permissions.groups.contacts` and `permissions.contacts.view` and the others, are your
+  application's, as all of its permissions'.
+
+The address book is on from the start. The [switch](#the-switch) turns its routes and tools off.
 
 ## A contact's values
 
@@ -67,26 +269,26 @@ a deletion, such as of a contact that is still a customer, listen to `DeletingCo
 deleted, and a listener's error, such as `DeletionRefused::because("…")` (`409`), keeps the contact. A table of the
 application that points at contacts with `ON DELETE RESTRICT` stays the net under it.
 
-A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. Only the first ten
-words of its text count, each with its first hundred characters, so that no text keeps the database busy. A word of digits finds a
-phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.
-Contacts come in the order of their names, family name first, and among equal names in the order they were added.
-`condition()` finds exactly the contacts the search finds, folded and escaped alike, so an application's list of its own
-records, such as its customers, is searched by their contacts the way the address book is, without a second copy of the
-folding.
+A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller` find `Müller`. Only the first ten words
+of its text count, each with its first hundred characters, so that no text keeps the database busy. A word of digits
+finds a phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40
+123456`. Contacts come in the order of their names, family name first, and among equal names in the order they were
+added. `condition()` finds exactly the contacts the search finds, folded and escaped alike, so an application's list of
+its own records, such as its customers, is searched by their contacts the way the address book is, without a second copy
+of the folding.
 
 Names, notes and the lines of a postal address are `PersonalText`, which reads as a `str`. The debug output of a
 contact, of its events and of a `WrittenContact` shows nothing personal, so that logging one doesn't log the person.
 
 ### People at organizations
 
-A person has places at organizations, an organization its people, each a row of `contact_affiliations` with the
-person's function. Only a person is placed, and only at an organization; a contact with places keeps its kind, and
-`update` refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the lower key first, and
-leave their versions as they are: a place is no part of a contact's form. `AffiliationChanged` tells the application,
-with the place before and after. A contact read comes with an organization's first 50 people (`PEOPLE_LOADED`) and
-with `people.count()`, how many it has; `people_at(organization).paginate(per_page)` reads them all, a page at a time, and an empty page for a person or a key
-without a contact.
+A person has places at organizations, an organization its people, each a row of `contact_affiliations` with the person's
+function. Only a person is placed, and only at an organization; a contact with places keeps its kind, and `update`
+refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the lower key first, and leave
+their versions as they are: a place is no part of a contact's form. `AffiliationChanged` tells the application, with the
+place before and after. A contact read comes with an organization's first 50 people (`PEOPLE_LOADED`) and with
+`people.count()`, how many it has; `people_at(organization).paginate(per_page)` reads them all, a page at a time, and an
+empty page for a person or a key without a contact.
 
 ### Merging
 
@@ -140,30 +342,10 @@ them only. Export again for the contact as it is after the change.
 
 ## Who may do what
 
-The package knows no roles. It asks the application's user type, which implements `ContactsUser`, on every request
-before it reads any input:
-
-```rust
-impl ContactsUser for User {
-    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
-        let permission = match ability {
-            ContactAbility::View => &VIEW_CONTACTS,
-            ContactAbility::Create => &CREATE_CONTACTS,
-            ContactAbility::Update => &UPDATE_CONTACTS,
-            ContactAbility::Delete => &DELETE_CONTACTS,
-            ContactAbility::Merge => &MERGE_CONTACTS,
-            ContactAbility::Export => &EXPORT_CONTACTS,
-            _ => return Ok(false),
-        };
-        self.has_permission(permission).await
-    }
-}
-```
-
-With laravel-rust-permissions, a group `contacts` with `contacts.view`, `contacts.create`, `contacts.update`,
-`contacts.delete`, `contacts.merge` and `contacts.export` answers it. Everyone who may `View` sees every contact, and
-every route needs `View`, as each answers with contacts: the other abilities come on top of it, so a role that may
-change contacts needs `contacts.view` as well. Three more methods have a default:
+The package knows no roles. It asks the application's user type, which implements `ContactsUser` (see
+[4. Connect users](#4-connect-users)), on every request before it reads any input. Everyone who may `View` sees every
+contact, and every route needs `View`, as each answers with contacts: the other abilities come on top of it. Three
+methods have a default:
 
 - `links(&ids)`: what the application shows beside each contact, such as "Customer K-10023" leading to the customer, as
   `ContactLink::new(label, href)`. Asked once for a whole page, so answer with one query per kind of link; it depends on
@@ -197,11 +379,11 @@ routing.web(|route| {
 | `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
 
 Every route answers in the same order: `404` while the address book is switched off, a guest turned away as the
-framework's `Authenticate` does, `403` to someone who may not, `404` for a contact that isn't there, and only then
-`422` with each message under its field. Only `GET /contacts/{contact}` follows the key of a merged contact to the
-one it went into; every other route answers `404` for it, so that nothing changes a contact the client didn't mean. A change made on an older version answers `409` with `message` and the
-contact as it is now under `current`; a refusal of the application, such as `DeletionRefused`, `409` with its reason.
-A body may be at most 256 KiB.
+framework's `Authenticate` does, `403` to someone who may not, `404` for a contact that isn't there, and only then `422`
+with each message under its field. Only `GET /contacts/{contact}` follows the key of a merged contact to the one it went
+into; every other route answers `404` for it, so that nothing changes a contact the client didn't mean. A change made on
+an older version answers `409` with `message` and the contact as it is now under `current`; a refusal of the
+application, such as `DeletionRefused`, `409` with its reason. A body may be at most 256 KiB.
 
 ## MCP
 
@@ -227,9 +409,29 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 ```
 
-The tools ask the person, not the token. If your tokens let someone do less than in the browser, such as a super admin
+The area is one of yours, as the tools of your own: your `McpHolder` says in `may_reach` who reaches it, such as
+whoever holds `contacts.view`, and a service account, which isn't a person, needn't. The tools ask the person, not the
+token. If your tokens let someone do less than in the browser, such as a super admin
 who holds their super powers only through a token that opens an area for them, answer in `may`, `links` and
-`export_sections` as the token of the current request lets them act.
+`export_sections` as the token of the current request lets them act. `laravel_rust_api_tokens::current_token()` gives
+that token, with the abilities its holder may still give, and `None` in a request without one, such as in the browser.
+Here a super admin, whose token must open your area `super_admin` for their super powers, otherwise holds only what
+their roles give:
+
+```rust,ignore
+use laravel_rust_api_tokens::current_token;
+
+impl ContactsUser for User {
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let permission = /* the permission for `ability`, as in 4. Connect users */;
+        // Through a token, the super powers only with the area `super_admin`; `permissions()` holds the roles'.
+        if self.is_super_admin && current_token().await.is_none_or(|token| token.can(SUPER_ADMIN)) {
+            return Ok(true);
+        }
+        Ok(self.permissions().await?.contains(permission))
+    }
+}
+```
 
 | Tool | Ability | Arguments | Answer |
 |---|---|---|---|
@@ -283,16 +485,9 @@ application lacks, before it writes anything: `alert`, `badge`, `button`, `dialo
 
 The pages read their props from `@/wayfinder/pages`, which `laravel wayfinder:generate` writes from the crate's Rust
 types; their names begin with `Contacts`. Register `WayfinderServiceProvider` and run `laravel wayfinder:generate`
-after `laravel contacts:ui`, as for your own pages. They draw their list with your application's table; hand it to them
-once, around every page:
-
-```tsx
-import { ContactsUi } from '@/vendor/contacts/ui';
-
-<ContactsUi DataTable={DataTable}>{page}</ContactsUi>;
-```
-
-The table gets the columns, rows, `query`, `pages` and filters (`search` and `select`) the list gives it. After a change
+after `laravel contacts:ui`, as for your own pages. They draw their list with your application's table, handed to them
+with `ContactsUi` (see [5. What only your application knows](#5-what-only-your-application-knows)): it gets the
+columns, rows, `query`, `pages` and filters (`search` and `select`) the list gives it. After a change
 the page it leads to carries `flash.toast`, `{ "type": "success", "message": "contacts.toasts.saved" }` and the like;
 `vendor/contacts/toasts.ts` holds the texts, for the place your application shows its toasts. A change made on an older
 version comes back to its form with the conflict under `errors.version`, and one the application refused stays on its
@@ -322,15 +517,33 @@ and the export holds no sections of the application, as there is no user to ask.
 The address book's routes and tools have one switch, the feature flag `contacts` (`address_book`), on until switched
 off. Off, every route answers `404` and the tools are gone; the contacts stay, and the functions above work either way.
 
+## Without Inertia
+
+Leave the `ui` feature off: the same routes answer JSON for pages of your own (see [The routes](#the-routes)), and
+`find`, `search`, `people_at`, `create`, `update`, `delete`, `merge`, `affiliate` and `export` are there for your own
+handlers, each as the routes use it. With `typescript` the types the pages show come as TypeScript too. The crate
+then brings no Inertia, no pages and no `contacts:ui`.
+
+## Updating
+
+After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfinder:generate`, so the pages in
+`resources/js` match the new version; `assert_ui_current` fails until you do. A new minor version says under
+"Upgrading" in CHANGELOG.md what to change.
+
 ## Limitations
 
+- An export reads a contact's lists one after another, not in one snapshot: the framework offers no isolation level
+  such as `REPEATABLE READ` for a transaction, so a change made in the same moment may show in some of the lists only.
+  Export again after the change.
+- A text holds no control character, a name no bidi control: data from elsewhere with them, such as an older address
+  book, is refused under the field (`contacts_text_control_character`, `contacts_name_turned_around`) until it is
+  cleaned. Line breaks and tabs stay in a note and an address's extra line.
 - On PostgreSQL a search uses a trigram index. MySQL, MariaDB and SQLite have no index for a search inside words and
   read every contact; with tens of thousands of contacts, use PostgreSQL.
 - Contacts are sorted by their folded names in the database's collation: names with punctuation or in different
   scripts may come in another order on another database.
 - A label in Cyrillic that looks like an ASCII one is shown in Unicode under a Cyrillic top-level domain, as browsers
   show it: `a@раураӏ.com.рф` appears as `a@раураӏ.com.рф`, which reads like `paypal.com` followed by `.рф`.
-
 - `EmailAddress` refuses one kind of address the framework's `email` rule accepts: one with a character that can't be
   seen or that turns the text around, such as a zero-width space or a right-to-left override, as it would show as
   another address.
