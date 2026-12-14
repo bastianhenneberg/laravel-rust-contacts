@@ -88,17 +88,26 @@ impl PhoneNumber {
             return Err(ParseError::PhoneNumber);
         };
         let e164 = number.format().mode(Mode::E164).to_string();
-        if !is_valid_and_reads_back(&e164) {
+        let Some(in_use) = in_use(&e164) else {
             return Err(ParseError::PhoneNumber);
-        }
+        };
+        let international = in_use.format().mode(Mode::International).to_string();
+        // phonenumber 0.3.10 makes an empty extension of an `x`, `ext.` or `#` without digits after it.
+        let extension = number
+            .extension()
+            .map(ToString::to_string)
+            .filter(|extension| !extension.is_empty());
 
         Ok(Self {
-            extension: number.extension().map(ToString::to_string),
-            display: number.format().mode(Mode::International).to_string(),
-            uri: match number.extension() {
+            display: match &extension {
+                Some(extension) => format!("{international} ext. {extension}"),
+                None => international,
+            },
+            uri: match &extension {
                 Some(extension) => format!("tel:{e164};ext={extension}"),
                 None => format!("tel:{e164}"),
             },
+            extension,
             e164,
         })
     }
@@ -203,12 +212,13 @@ fn readings(text: &str, default_country: CountryCode) -> Vec<Reading> {
     readings
 }
 
-/// Whether a number's E.164 form is a number in use that reads back as itself. Checking the form rather than the
-/// parsed number catches phonenumber 0.3.10 dropping a trunk prefix the number can't do without: it then hands out
-/// a form it refuses itself.
-fn is_valid_and_reads_back(e164: &str) -> bool {
+/// The number of an E.164 form, when it is a number in use that reads back as itself. Checking the form rather
+/// than the parsed number catches phonenumber 0.3.10 dropping a trunk prefix the number can't do without: it then
+/// hands out a form it refuses itself.
+fn in_use(e164: &str) -> Option<phonenumber::PhoneNumber> {
     phonenumber::parse(None, e164)
-        .is_ok_and(|number| phonenumber::is_valid(&number) && number.format().mode(Mode::E164).to_string() == e164)
+        .ok()
+        .filter(|number| phonenumber::is_valid(number) && number.format().mode(Mode::E164).to_string() == e164)
 }
 
 /// Shows only the first digits and the last two, `PhoneNumber("+49…78")`: a number is personal data, and debug
@@ -351,6 +361,11 @@ mod tests {
                     Ok(number.clone()),
                     "{e164}"
                 );
+                let with_extension = parse(&format!("{e164} ext. 12"), "AQ");
+                for number in [&number, &with_extension] {
+                    let json = serde_json::to_string(number).unwrap();
+                    assert_eq!(&serde_json::from_str::<PhoneNumber>(&json).unwrap(), number, "{json}");
+                }
                 let international = number.display().to_owned();
                 for (text, default) in [
                     (international.clone(), "AQ"),
@@ -413,15 +428,15 @@ mod tests {
             ("+1 650 253 0000 x12", "DE"),
         ] {
             let number = parse(text, default);
-            assert!(is_valid_and_reads_back(number.e164()), "{text:?}");
+            assert!(in_use(number.e164()).is_some(), "{text:?}");
             assert_eq!(
                 PhoneNumber::parse(number.e164(), country("AQ")).map(|n| n.e164),
                 Ok(number.e164.clone())
             );
         }
-        assert!(!is_valid_and_reads_back("+359008001887004"));
-        assert!(!is_valid_and_reads_back("+39669821234"));
-        assert!(!is_valid_and_reads_back("+4912"));
+        assert!(in_use("+359008001887004").is_none());
+        assert!(in_use("+39669821234").is_none());
+        assert!(in_use("+4912").is_none());
     }
 
     #[test]
@@ -566,6 +581,28 @@ mod tests {
             assert_eq!(parse(text, "DE").extension(), Some("12"), "{text:?}");
         }
         assert_eq!(parse("+4940123456 ext. 12", "DE").extension(), Some("12"));
+    }
+
+    #[test]
+    fn an_extension_marker_without_digits_is_no_extension() {
+        for (text, default) in [
+            ("+49 40 123456 ext.", "DE"),
+            ("+49 40 123456 x", "DE"),
+            ("040 123456 x", "DE"),
+            ("+49 40 123456 #", "DE"),
+            ("+1 650 253 0000 ext", "US"),
+        ] {
+            let number = parse(text, default);
+            assert_eq!(number.extension(), None, "{text:?}");
+            assert_eq!(
+                number,
+                parse(text.trim_end_matches(['x', '#', '.', 'e', 't', ' ']), default),
+                "{text:?}"
+            );
+            assert!(!number.display().contains("ext"), "{text:?}");
+            let json = serde_json::to_string(&number).unwrap();
+            assert_eq!(serde_json::from_str::<PhoneNumber>(&json).unwrap(), number, "{text:?}");
+        }
     }
 
     #[test]
