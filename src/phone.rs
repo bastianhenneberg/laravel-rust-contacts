@@ -2,7 +2,7 @@ use std::fmt;
 
 use phonenumber::metadata::DATABASE;
 use phonenumber::{Mode, country};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{CountryCode, ParseError};
 
@@ -31,6 +31,7 @@ pub struct PhoneNumber {
     e164: String,
     extension: Option<String>,
     display: String,
+    uri: String,
 }
 
 impl PhoneNumber {
@@ -52,6 +53,28 @@ impl PhoneNumber {
         } else {
             phonenumber::parse(Some(numbering_plan(default_country)?), text)
         };
+        Self::from_parsed(parsed)
+    }
+
+    /// Reads a number written with its country code, as `+49 40 123456` or as the `tel:` URI of RFC 3966 that
+    /// serde writes, `tel:+49-40-123456`.
+    ///
+    /// # Errors
+    ///
+    /// - [`ParseError::PhoneNumberWithoutCountry`] for a number that doesn't start with `+` or `tel:+`.
+    /// - [`ParseError::PhoneNumber`] for text that isn't a phone number in use, as with [`PhoneNumber::parse`].
+    pub fn parse_international(text: &str) -> Result<Self, ParseError> {
+        let text = text.trim();
+        if text.chars().count() > LONGEST_INPUT {
+            return Err(ParseError::PhoneNumber);
+        }
+        if !(text.starts_with('+') || text.starts_with("tel:+")) {
+            return Err(ParseError::PhoneNumberWithoutCountry);
+        }
+        Self::from_parsed(phonenumber::parse(None, text))
+    }
+
+    fn from_parsed(parsed: Result<phonenumber::PhoneNumber, phonenumber::ParseError>) -> Result<Self, ParseError> {
         let Ok(number) = parsed else {
             return Err(ParseError::PhoneNumber);
         };
@@ -64,6 +87,7 @@ impl PhoneNumber {
             e164,
             extension: number.extension().map(ToString::to_string),
             display: number.format().mode(Mode::International).to_string(),
+            uri: number.format().mode(Mode::Rfc3966).to_string(),
         })
     }
 
@@ -87,6 +111,13 @@ impl PhoneNumber {
     #[must_use]
     pub fn display(&self) -> &str {
         &self.display
+    }
+
+    /// The number as a `tel:` URI of RFC 3966, grouped and with its extension: `tel:+49-40-123456`,
+    /// `tel:+1-650-253-0000;ext=12`.
+    #[must_use]
+    pub fn uri(&self) -> &str {
+        &self.uri
     }
 }
 
@@ -139,9 +170,19 @@ impl fmt::Display for PhoneNumber {
     }
 }
 
+/// Writes the number as its `tel:` URI, which keeps the extension and reads back without a default country.
 impl Serialize for PhoneNumber {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.display)
+        serializer.serialize_str(&self.uri)
+    }
+}
+
+/// Reads a number with its country code, as [`PhoneNumber::parse_international`] does: JSON has no default
+/// country to give a number without one.
+impl<'de> Deserialize<'de> for PhoneNumber {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse_international(&text).map_err(serde::de::Error::custom)
     }
 }
 
@@ -243,7 +284,13 @@ mod tests {
             for descriptor in [descriptors.fixed_line(), descriptors.mobile()].into_iter().flatten() {
                 let Some(example) = descriptor.example() else { continue };
                 let e164 = format!("+{}{example}", plan.country_code());
-                let international = parse(&e164, "AQ").display().to_owned();
+                let number = parse(&e164, "AQ");
+                assert_eq!(
+                    PhoneNumber::parse_international(number.uri()),
+                    Ok(number.clone()),
+                    "{e164}"
+                );
+                let international = number.display().to_owned();
                 for (text, default) in [
                     (international.clone(), "AQ"),
                     (international.replacen('+', "00", 1), "DE"),
@@ -403,8 +450,34 @@ mod tests {
     }
 
     #[test]
-    fn serde_writes_the_international_form() {
-        let number = parse("040 123456", "DE");
-        assert_eq!(serde_json::to_string(&number).unwrap(), "\"+49 40 123456\"");
+    fn serde_writes_the_tel_uri_and_reads_it_back() {
+        for (text, default, json) in [
+            ("040 123456", "DE", "\"tel:+49-40-123456\""),
+            ("+1 650-253-0000 ext. 12", "US", "\"tel:+1-650-253-0000;ext=12\""),
+            ("0039 06 6982 1234", "DE", "\"tel:+39-06-6982-1234\""),
+        ] {
+            let number = parse(text, default);
+            assert_eq!(serde_json::to_string(&number).unwrap(), json, "{text:?}");
+            assert_eq!(serde_json::from_str::<PhoneNumber>(json).unwrap(), number, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn serde_reads_only_a_number_with_its_country_code() {
+        assert_eq!(
+            serde_json::from_str::<PhoneNumber>("\"+49 40 123456\"").unwrap(),
+            parse("040 123456", "DE")
+        );
+        for json in ["\"040 123456\"", "\"tel:040123456\"", "\"+49 40\"", "\"\"", "12"] {
+            assert!(serde_json::from_str::<PhoneNumber>(json).is_err(), "{json}");
+        }
+        assert_eq!(
+            PhoneNumber::parse_international("040 123456"),
+            Err(ParseError::PhoneNumberWithoutCountry)
+        );
+        assert_eq!(
+            PhoneNumber::parse_international(&"+4".repeat(126)),
+            Err(ParseError::PhoneNumber)
+        );
     }
 }

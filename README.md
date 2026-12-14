@@ -18,7 +18,7 @@ ways of writing the same value are one:
 |---|---|---|
 | `ContactKind` | vCard 4.0 `KIND` (RFC 6350) | `Person` is stored as `individual`, `Organization` as `org` |
 | `EmailAddress` | RFC 5321/5322, RFC 6531, UTS #46 | `Taylor@Bücher.DE` is `Taylor@bücher.de`, or `Taylor@xn--bcher-kva.de` in ASCII |
-| `PhoneNumber` | E.164, libphonenumber's metadata | `040 123456` and `+49 (0) 40 123456` in Germany are both `+4940123456` |
+| `PhoneNumber` | E.164, RFC 3966, libphonenumber's metadata | `040 123456` and `+49 (0) 40 123456` in Germany are both `+4940123456` |
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` is `DE`; `XX` and `XK` are refused |
 
 `EmailAddress` writes a domain label in Unicode only when it keeps to the scripts UTS #39 calls highly restrictive; any
