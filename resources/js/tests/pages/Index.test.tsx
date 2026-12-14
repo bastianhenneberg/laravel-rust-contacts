@@ -50,6 +50,7 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
             'tel:+49-40-123456',
         );
         expect(within(table).getByText('Royal Society')).toBeTruthy();
+        expect(within(table).getByRole('columnheader', { name: t('contacts.columns.links') })).toBeTruthy();
         expect(within(table).getByRole('link', { name: 'Customer 12' }).getAttribute('href')).toBe('/customers/12');
         expect(screen.getByRole('link', { name: t('contacts.create') }).getAttribute('href')).toBe(
             '/crm/contacts/create',
@@ -73,5 +74,13 @@ describe.each(['de', 'en'])('Index (%s)', (locale) => {
         expect(screen.queryByRole('link', { name: t('contacts.create') })).toBeNull();
         const table = screen.getByRole('table', { name: t('contacts.list.label') });
         expect(JSON.parse(table.dataset.query ?? '')).toEqual({ search: 'nobody', kind: null });
+    });
+
+    it('shows the column of linked records only when a contact has one', () => {
+        show({ contacts: [{ ...ada, links: [] }] });
+
+        const table = screen.getByRole('table', { name: t('contacts.list.label') });
+        expect(within(table).getByRole('columnheader', { name: t('contacts.columns.email') })).toBeTruthy();
+        expect(within(table).queryByRole('columnheader', { name: t('contacts.columns.links') })).toBeNull();
     });
 });

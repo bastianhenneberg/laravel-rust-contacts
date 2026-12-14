@@ -13,6 +13,7 @@ export default function Index({ contacts, pages, query, create }: PageProps<'ven
     const { t } = useTranslation();
     const DataTable = useDataTable();
 
+    const anyLinks = contacts.some((contact) => contact.links.length > 0);
     const columns: ContactsTableColumn<ContactsRow>[] = [
         {
             id: 'name',
@@ -60,22 +61,23 @@ export default function Index({ contacts, pages, query, create }: PageProps<'ven
             showFrom: 'lg',
             hideable: true,
         },
-        {
-            id: 'links',
-            header: t('contacts.columns.links'),
-            cell: (contact) => (
-                <span className="flex flex-wrap gap-1">
-                    {contact.links.map((link) => (
-                        <Badge key={link.href} variant="secondary" asChild>
-                            <Link href={link.href}>{link.label}</Link>
-                        </Badge>
-                    ))}
-                </span>
-            ),
-            showFrom: 'md',
-            hideable: true,
-        },
     ];
+    // The application may link nothing to a contact; then the column would only ever stand empty.
+    const linkColumn: ContactsTableColumn<ContactsRow> = {
+        id: 'links',
+        header: t('contacts.columns.links'),
+        cell: (contact) => (
+            <span className="flex flex-wrap gap-1">
+                {contact.links.map((link) => (
+                    <Badge key={link.href} variant="secondary" asChild>
+                        <Link href={link.href}>{link.label}</Link>
+                    </Badge>
+                ))}
+            </span>
+        ),
+        showFrom: 'md',
+        hideable: true,
+    };
 
     return (
         <div className="grid gap-6">
@@ -93,7 +95,7 @@ export default function Index({ contacts, pages, query, create }: PageProps<'ven
             <DataTable
                 id="contacts"
                 label={t('contacts.list.label')}
-                columns={columns}
+                columns={anyLinks ? [...columns, linkColumn] : columns}
                 rows={contacts}
                 rowKey={(contact) => contact.id}
                 empty={t('contacts.list.empty')}
