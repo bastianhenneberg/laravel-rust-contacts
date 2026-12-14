@@ -24,12 +24,6 @@ ways of writing the same value are one:
 `EmailAddress` accepts what the framework's `email` rule accepts, with spaces around it ignored. A text that doesn't
 parse answers with a `ParseError`, whose message is one of `MESSAGES`, under the name an application translates it by.
 
-## Limitations
-
-- A phone number dialed abroad with the default country's international prefix, such as `0039 06 …` from Germany, is
-  refused when its own country keeps a leading `0` (Italy): phonenumber 0.3.10 drops that `0`. Written with `+39`, it
-  is read correctly.
-
 ## Developing
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,

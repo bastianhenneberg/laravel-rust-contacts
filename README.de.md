@@ -25,12 +25,6 @@ nicht speichern, und zwei Schreibweisen desselben Werts sind ein Wert:
 der sich nicht einlesen lässt, antwortet mit einem `ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen,
 über den eine Anwendung sie übersetzt.
 
-## Grenzen
-
-- Eine Telefonnummer, die mit der internationalen Vorwahl des Standardlands gewählt ist, etwa `0039 06 …` aus
-  Deutschland, wird abgelehnt, wenn ihr Land eine führende `0` behält (Italien): phonenumber 0.3.10 lässt diese `0`
-  weg. Mit `+39` geschrieben wird sie richtig gelesen.
-
 ## Entwickeln
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,

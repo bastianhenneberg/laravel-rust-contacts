@@ -1,5 +1,6 @@
 use std::fmt;
 
+use phonenumber::metadata::DATABASE;
 use phonenumber::{Mode, country};
 use serde::{Serialize, Serializer};
 
@@ -46,15 +47,14 @@ impl PhoneNumber {
         if text.chars().count() > LONGEST_INPUT {
             return Err(ParseError::PhoneNumber);
         }
-        // With a country code, the default country stays out: phonenumber 0.3.10 would drop the default country's
-        // trunk prefix from another country's number, turning `+39 06 …` from Germany into `+39 6 …`.
-        let region = if text.starts_with('+') {
-            None
+        let parsed = if let Some(international) = with_country_code(text, default_country) {
+            phonenumber::parse(None, international)
         } else {
-            let region = default_country.as_str().parse::<country::Id>().ok();
-            Some(region.ok_or(ParseError::PhoneNumberWithoutCountry)?)
+            phonenumber::parse(Some(numbering_plan(default_country)?), text)
         };
-        let number = phonenumber::parse(region, text).ok().ok_or(ParseError::PhoneNumber)?;
+        let Ok(number) = parsed else {
+            return Err(ParseError::PhoneNumber);
+        };
         let e164 = number.format().mode(Mode::E164).to_string();
         if !is_valid_and_reads_back(&e164) {
             return Err(ParseError::PhoneNumber);
@@ -88,6 +88,41 @@ impl PhoneNumber {
     pub fn display(&self) -> &str {
         &self.display
     }
+}
+
+/// The numbering plan of the country a number without its country code belongs to.
+fn numbering_plan(default_country: CountryCode) -> Result<country::Id, ParseError> {
+    let Ok(plan) = default_country.as_str().parse() else {
+        return Err(ParseError::PhoneNumberWithoutCountry);
+    };
+    Ok(plan)
+}
+
+/// The number after a `+` when it was written with its country code: as `+39 …`, or after the default country's
+/// international prefix, such as `0039 …` in Germany or `011 39 …` in the United States. Such a number is read
+/// without the default country, because phonenumber 0.3.10 would drop that country's trunk prefix from another
+/// country's number: `0039 06 …` from Germany would become `+39 6 …`.
+fn with_country_code(text: &str, default_country: CountryCode) -> Option<String> {
+    if text.starts_with('+') {
+        return Some(text.to_owned());
+    }
+    let mut digits = String::new();
+    let mut digit_starts = Vec::new();
+    for (at, character) in text.char_indices() {
+        if character.is_ascii_digit() {
+            digits.push(character);
+            digit_starts.push(at);
+        } else if !matches!(character, ' ' | '-' | '.' | '/' | '(' | ')') {
+            break;
+        }
+    }
+    let international_prefix = DATABASE.by_id(default_country.as_str())?.international_prefix()?;
+    let prefix = international_prefix.find(&digits).filter(|found| found.start() == 0)?;
+    let country_code_starts = *digit_starts.get(prefix.end())?;
+    if digits[prefix.end()..].starts_with('0') {
+        return None;
+    }
+    Some(format!("+{}", &text[country_code_starts..]))
 }
 
 /// Whether a number's E.164 form is a number in use that reads back as itself. Checking the form rather than the
@@ -183,9 +218,50 @@ mod tests {
     }
 
     #[test]
-    fn a_number_dialed_abroad_with_a_trunk_prefix_it_needs_is_refused_rather_than_changed() {
+    fn the_default_countrys_international_prefix_is_read_as_a_plus() {
+        for (text, default, e164) in [
+            ("0039 02 1234 5678", "DE", "+390212345678"),
+            ("0039 06 6982 1234", "CH", "+390669821234"),
+            ("00241 06 03 12 34", "DE", "+24106031234"),
+            ("00225 01 23 45 6789", "DE", "+2250123456789"),
+            ("00378 0549 886377", "AT", "+3780549886377"),
+            ("011 39 02 1234 5678", "US", "+390212345678"),
+            ("0011 39 02 1234 5678", "AU", "+390212345678"),
+            ("(0049) 40 123456", "DE", "+4940123456"),
+            ("0049 (0) 40 123456", "DE", "+4940123456"),
+            ("00 39 06 6982 1234", "DE", "+390669821234"),
+        ] {
+            assert_eq!(parse(text, default).e164(), e164, "{text:?} from {default}");
+        }
+    }
+
+    #[test]
+    fn every_example_number_of_the_metadata_reads_back_however_it_is_dialed() {
+        let mut checked = 0;
+        for plan in DATABASE.iter() {
+            let descriptors = plan.descriptors();
+            for descriptor in [descriptors.fixed_line(), descriptors.mobile()].into_iter().flatten() {
+                let Some(example) = descriptor.example() else { continue };
+                let e164 = format!("+{}{example}", plan.country_code());
+                let international = parse(&e164, "AQ").display().to_owned();
+                for (text, default) in [
+                    (international.clone(), "AQ"),
+                    (international.replacen('+', "00", 1), "DE"),
+                    (international.replacen('+', "011 ", 1), "US"),
+                ] {
+                    assert_eq!(parse(&text, default).e164(), e164, "{text:?} from {default}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 1400, "{checked}");
+    }
+
+    #[test]
+    fn a_national_number_starting_with_zeros_isnt_an_international_prefix() {
+        assert_eq!(parse("040 123456", "DE").e164(), "+4940123456");
         assert_eq!(
-            PhoneNumber::parse("0039 06 6982 1234", country("DE")),
+            PhoneNumber::parse("000 123456", country("DE")),
             Err(ParseError::PhoneNumber)
         );
     }
@@ -214,7 +290,7 @@ mod tests {
         for (text, default) in [
             ("+3590-00080018870/04", "BG"),
             ("+8(]((1(000066]ANY2~2599*G", "DE"),
-            ("0081 00666080855", "IT"),
+            ("+49 000 830 468 2065", "DE"),
         ] {
             assert_eq!(
                 PhoneNumber::parse(text, country(default)),
