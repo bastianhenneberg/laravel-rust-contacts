@@ -102,7 +102,7 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 ///
 /// | Method | Path | Ability | Answer |
 /// |---|---|---|---|
-/// | `GET` | `/contacts` | `View` | a page of contacts found by `q`, of `kind` (`individual` or `org`), each with its links |
+/// | `GET` | `/contacts` | `View` | a page of contacts found by `q`, of `kind` (`individual` or `org`, else `422`), each with its links |
 /// | `POST` | `/contacts` | `View` and `Create` | `201` with the contact and its possible duplicates |
 /// | `GET` | `/contacts/{contact}` | `View` | the contact with its links; a merged key shows the contact it went into |
 /// | `PUT` | `/contacts/{contact}` | `View` and `Update` | the changed contact |

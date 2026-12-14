@@ -149,7 +149,7 @@ routing.web(|route| {
 
 | Method | Path | Ability | Answer |
 |---|---|---|---|
-| `GET` | `/contacts` | `View` | the contacts found by `q`, of `kind` (`individual` or `org`), 25 to a page (`page`), each with its `links` |
+| `GET` | `/contacts` | `View` | the contacts found by `q`, of `kind` (`individual` or `org`, else `422`), 25 to a page (`page`), each with its `links` |
 | `POST` | `/contacts` | `View`, `Create` | `201` with `contact` and `possible_duplicates` |
 | `GET` | `/contacts/{contact}` | `View` | the contact with its `links`; a merged key shows the contact it went into |
 | `PUT` | `/contacts/{contact}` | `View`, `Update` | the contact changed into the body, a `WrittenContact` with its `version` |

@@ -155,7 +155,7 @@ routing.web(|route| {
 
 | Methode | Pfad | Recht | Antwort |
 |---|---|---|---|
-| `GET` | `/contacts` | `View` | die Kontakte zu `q`, der Art `kind` (`individual` oder `org`), 25 je Seite (`page`), jeder mit seinen `links` |
+| `GET` | `/contacts` | `View` | die Kontakte zu `q`, der Art `kind` (`individual` oder `org`, sonst `422`), 25 je Seite (`page`), jeder mit seinen `links` |
 | `POST` | `/contacts` | `View`, `Create` | `201` mit `contact` und `possible_duplicates` |
 | `GET` | `/contacts/{contact}` | `View` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
 | `PUT` | `/contacts/{contact}` | `View`, `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |

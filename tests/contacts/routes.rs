@@ -6,8 +6,8 @@ use laravel::feature;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, ContactAbility, ContactId, ORGANIZATION_NAME_REQUIRED, PER_PAGE, WrittenAffiliation, address_book,
-    affiliate, find,
+    CONTACT_CHANGED, ContactAbility, ContactId, KIND_UNKNOWN, ORGANIZATION_NAME_REQUIRED, PER_PAGE, WrittenAffiliation,
+    address_book, affiliate, find,
 };
 use serde_json::Value;
 
@@ -215,6 +215,16 @@ async fn the_contacts_are_listed_and_searched_with_their_links(app: Application)
     let organizations = send(&app, "GET", "/crm/contacts?kind=org", Some(&user), None).await;
     assert_eq!(organizations.json()["data"][0]["id"], json!(engines.id));
     assert_eq!(organizations.json()["total"], json!(1));
+
+    // A kind that is none, such as the word a form shows, lists no one rather than everyone.
+    for kind in ["organization", "nobody"] {
+        let refused = send(&app, "GET", &format!("/crm/contacts?kind={kind}"), Some(&user), None).await;
+        refused.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refused.json()["errors"]["kind"], json!([KIND_UNKNOWN]), "{kind}");
+    }
+    // An empty one, as a form sends it, is none asked for.
+    let everyone = send(&app, "GET", "/crm/contacts?kind=", Some(&user), None).await;
+    assert_eq!(everyone.json()["total"], json!(3));
     Ok(())
 }
 

@@ -5,10 +5,13 @@ use std::collections::HashMap;
 use laravel::http::{Created, NoContent};
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::Serialize;
 
 use super::{PER_PAGE, SeenVersion, unless_stale};
-use crate::{Contact, ContactId, ContactKind, ContactLink, ContactsUser, PossibleDuplicate, Seen, WrittenContact};
+use crate::{
+    Contact, ContactId, ContactKind, ContactLink, ContactsUser, ParseError, PossibleDuplicate, Seen, WrittenContact,
+};
 
 /// What the list and search read from the query string.
 #[laravel::query]
@@ -16,8 +19,21 @@ pub(crate) struct ContactSearch {
     /// The words to search for, as [`search`](crate::search) reads them; none for every contact.
     #[default]
     q: String,
-    /// Only people (`individual`) or only organizations (`org`).
-    kind: Option<ContactKind>,
+    /// Only people (`individual`) or only organizations (`org`); `422` for anything else but an empty value.
+    kind: Option<String>,
+}
+
+impl ContactSearch {
+    /// The kind asked for, or `422` under `kind` for a value that is no kind, so that a typo doesn't list everyone.
+    fn kind(&self) -> laravel::Result<Option<ContactKind>> {
+        let Some(kind) = &self.kind else {
+            return Ok(None);
+        };
+        match kind.parse() {
+            Ok(kind) => Ok(Some(kind)),
+            Err(error) => Err(InvalidInput::new().with("kind", ParseError::message(error)).into()),
+        }
+    }
 }
 
 /// A contact with what the application shows beside it.
@@ -42,7 +58,7 @@ pub(crate) async fn index<U: ContactsUser>(
     Query(asked): Query<ContactSearch>,
 ) -> laravel::Result<Json<Paginator<Linked>>> {
     let mut searched = crate::search(&asked.q);
-    if let Some(kind) = asked.kind {
+    if let Some(kind) = asked.kind()? {
         searched = searched.kind(kind);
     }
     let found = searched.paginate(PER_PAGE).await?.with_query_string();
