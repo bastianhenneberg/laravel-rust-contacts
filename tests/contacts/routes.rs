@@ -89,6 +89,12 @@ async fn a_guest_is_turned_away_everywhere(app: Application) -> laravel::Result<
 }
 
 #[laravel::test(app = common::create_app)]
+async fn a_guest_in_a_browser_is_sent_to_the_login_page(app: Application) -> laravel::Result<()> {
+    app.get("/crm/contacts").await.assert_redirect_to("/login");
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
 async fn the_ability_comes_before_the_contact_and_the_input(app: Application) -> laravel::Result<()> {
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let ada = added(person("Ada", "Lovelace")).await?;

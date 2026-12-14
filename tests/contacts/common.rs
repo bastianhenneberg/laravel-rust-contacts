@@ -25,18 +25,24 @@ pub fn configure() -> ApplicationBuilder {
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
-            auth.session::<model::Users<User>>();
+            auth.session::<model::Users<User>>().discover(env!("CARGO_CRATE_NAME"));
         })
         .with_providers(|providers| {
             providers.add(ContactsServiceProvider::new());
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
+                route.get("/login", login);
                 route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
             });
         })
         .with_envs([("SESSION_DRIVER", "memory")])
         .refresh_database()
+}
+
+#[laravel::auth::page(login)]
+async fn login() -> &'static str {
+    "Log in"
 }
 
 pub fn create_app() -> Application {
