@@ -10,8 +10,17 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 /// Adds the address book to an application: its tables, and what the application chose.
 ///
-/// ```ignore
-/// providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));
+/// ```no_run
+/// use laravel::Application;
+/// use laravel_rust_contacts::{ContactsServiceProvider, CountryCode, ParseError};
+///
+/// # fn configure() -> Result<(), ParseError> {
+/// let austria = CountryCode::parse("AT")?;
+/// let app = Application::configure().with_providers(|providers| {
+///     providers.add(ContactsServiceProvider::new().default_country(austria));
+/// });
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Debug, Default)]
 #[must_use]

@@ -86,8 +86,13 @@ const SEARCHED_WORD_LENGTH: usize = 100;
 /// of their folded names, family name first, and among equal names in the order they were
 /// added, so that no page repeats or skips one.
 ///
-/// ```ignore
-/// let page = laravel_rust_contacts::search("müller 040").kind(ContactKind::Person).paginate(25).await?;
+/// ```no_run
+/// use laravel_rust_contacts::{ContactKind, search};
+///
+/// # async fn people() -> laravel::Result<()> {
+/// let page = search("müller 040").kind(ContactKind::Person).paginate(25).await?;
+/// # Ok(())
+/// # }
 /// ```
 pub fn search(text: &str) -> Search {
     Search {
