@@ -57,6 +57,7 @@ Das Land ist das, zu dem eine Telefonnummer ohne Ländervorwahl gehört; ohne An
 | `resolve(id)` | Der Schlüssel, den ein Kontakt jetzt hat: seiner oder der des Kontakts, in den er zusammengeführt wurde |
 | `with_email(&address)` | Die Kontakte mit einer E-Mail-Adresse, in beliebiger Schreibung |
 | `search("müller 040").kind(..).page(..).paginate(25)` | Eine Seite der Kontakte, in denen jedes Wort des Texts vorkommt |
+| `search("müller").condition()` | Dieselbe Suche als Bedingung auf der Tabelle `contacts`, für die eigenen Zeilen der Anwendung nach ihrem Kontakt: `Customer::contact.exists_where(condition)` |
 
 Jede Änderung läuft in einer Transaktion, die zuerst die Zeile des Kontakts sperrt, dann prüft, dann schreibt. Eine
 Änderung auf einer älteren Version wird mit `Stale` abgelehnt; das antwortet `409 Conflict` und trägt den Kontakt, wie
@@ -73,6 +74,9 @@ Eine Suche übergeht Groß- und Kleinschreibung und Akzente und liest `ß` als `
 Datenbank lange beschäftigt. Ein Wort aus Ziffern findet eine Telefonnummer, wie sie auch geschrieben wurde, auch mit der
 Verkehrsausscheidungsziffer des Standardlands: `040 123` findet `+49 40 123456`. Die Kontakte kommen in der Reihenfolge
 ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie angelegt wurden.
+`condition()` findet genau die Kontakte, die die Suche findet, gleich gefaltet und maskiert: So durchsucht eine Liste der
+eigenen Datensätze der Anwendung, etwa ihrer Kunden, diese nach ihrem Kontakt wie das Adressbuch, ohne eine zweite Kopie
+der Faltung.
 
 Namen, Notizen und die Zeilen einer Anschrift sind `PersonalText`, das sich wie ein `str` liest. Die Debug-Ausgabe
 eines Kontakts, seiner Ereignisse und eines `WrittenContact` zeigt nichts Persönliches; wer eines davon loggt, loggt
@@ -301,7 +305,8 @@ Nach einer Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa `{
 zeigt. Eine Änderung auf einer älteren Version kommt mit dem Konflikt unter `errors.version` zu ihrem Formular zurück,
 und eine, die die Anwendung abgelehnt hat, bleibt mit einem Fehler-Toast samt Grund auf ihrer Seite. `menu::<User>()`
 liefert den Eintrag für die Navigation, solange das Adressbuch eingeschaltet ist; seine Beschriftung ist der Schlüssel
-`contacts.title`, den die Übersetzungen der Anwendung nennen. Die Texte der Seiten gibt es auf Deutsch und Englisch
+`contacts.title`, den die Übersetzungen der Anwendung nennen. `contact_url::<User>(id)` ist die Adresse der Seite eines
+Kontakts, für einen Link aus einem eigenen Datensatz. Die Texte der Seiten gibt es auf Deutsch und Englisch
 (`vendor/contacts/i18n`); jeder lässt sich unter demselben Schlüssel in den Übersetzungen überschreiben, die die Seiten
 der Anwendung teilen. Die Meldungen des Servers, darunter die Prüfung eines Felds und ein Konflikt, kommen nur so in der
 Sprache des Benutzers, wie `ContactsUser::translate` sie gibt: Die Anwendung übersetzt jeden Namen aus `MESSAGES`, sonst

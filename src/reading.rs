@@ -220,12 +220,26 @@ impl Search {
         self.found(listed).await?.paginate(per_page).page(self.page).await
     }
 
-    /// `query` narrowed down to the contacts found, in the order of their names.
-    async fn found(&self, query: Builder<Contact>) -> laravel::Result<Builder<Contact>> {
+    /// The contacts found, as a condition on the table `contacts`: for a query of the application's own rows by the
+    /// contact they point at, such as the customers whose contact each word is found in. Its order and its pages are
+    /// the application's.
+    ///
+    /// ```ignore
+    /// let customers = Customer::query()
+    ///     .filter(Customer::contact.exists_where(search("müller").condition().await?))
+    ///     .get()
+    ///     .await?;
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// When the package's settings can't be resolved, as when [`ContactsServiceProvider`](crate::ContactsServiceProvider)
+    /// isn't registered.
+    pub async fn condition(&self) -> laravel::Result<Condition> {
         let settings = laravel::resolve::<Settings>().await?;
-        let mut query = query.when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
+        let mut conditions: Vec<Condition> = self.kind.map(|kind| Contact::kind.eq(kind)).into_iter().collect();
         if !self.except.is_empty() {
-            query = query.filter(Contact::id.is_not_in(self.except.as_slice()));
+            conditions.push(Contact::id.is_not_in(self.except.as_slice()));
         }
         for word in &self.words {
             let mut found = contains(word);
@@ -235,9 +249,14 @@ impl Search {
             {
                 found |= contains(number);
             }
-            query = query.filter(found);
+            conditions.push(found);
         }
-        Ok(in_name_order(query))
+        Ok(db::all(conditions))
+    }
+
+    /// `query` narrowed down to the contacts found, in the order of their names.
+    async fn found(&self, query: Builder<Contact>) -> laravel::Result<Builder<Contact>> {
+        Ok(in_name_order(query.filter(self.condition().await?)))
     }
 }
 

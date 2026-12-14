@@ -7,6 +7,10 @@ All notable changes to this crate are documented here. The format follows
 
 ### Added
 
+- `Search::condition`: a search as a condition on the table `contacts`, which finds exactly what the search finds, folded
+  and escaped alike, for an application's own records by their contact, such as
+  `Customer::contact.exists_where(search("müller").condition().await?)`.
+- `contact_url::<U>(id)`: the address of a contact's page, for a link from an application's own record.
 - `export`: everything the address book holds about a contact as one file, for a request for access (GDPR Art. 15) or
   for taking the data elsewhere (Art. 20), as vCard 4.0 (RFC 6350) or JSContact (RFC 9553), mapped as RFC 9555
   converts one into the other: names, channels with kind and order, postal addresses, note, organizations with the

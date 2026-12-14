@@ -354,6 +354,21 @@ async fn a_contact_that_doesnt_pass_is_not_added(app: Application) -> laravel::R
     Ok(())
 }
 
+// Where an application links a contact to, such as from a record of its own: the page the routes show it on.
+#[laravel::test(app = common::create_app)]
+async fn a_contacts_address_is_where_it_is_shown(app: Application) -> laravel::Result<()> {
+    let user = User::may_do(&[ContactAbility::View]).await?;
+    let lovelace = added(ada()).await?;
+
+    let url = laravel_rust_contacts::contact_url::<User>(lovelace.id)?;
+
+    assert_eq!(url, format!("http://localhost/crm/contacts/{}", lovelace.id));
+    let shown = send(&app, "GET", &url, Some(&user), None).await;
+    shown.assert_ok();
+    assert_eq!(shown.json()["id"], json!(lovelace.id));
+    Ok(())
+}
+
 #[laravel::test(app = common::create_app)]
 async fn a_contact_is_shown_with_its_links_also_by_a_merged_key(app: Application) -> laravel::Result<()> {
     let user = User::may_do(&[ContactAbility::View]).await?;

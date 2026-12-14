@@ -56,6 +56,7 @@ The country is the one a phone number without its country code belongs to; witho
 | `resolve(id)` | The key a contact has now: its own, or that of the contact it was merged into |
 | `with_email(&address)` | The contacts with an email address, in any case |
 | `search("müller 040").kind(..).page(..).paginate(25)` | A page of the contacts each word of the text is found in |
+| `search("müller").condition()` | The same search as a condition on the table `contacts`, for the application's own rows by their contact: `Customer::contact.exists_where(condition)` |
 
 Each change runs in one transaction that first locks the contact's row, then checks, then writes. A change made on an
 older version is refused with `Stale`, which answers `409 Conflict` and carries the contact as it is now; a contact that
@@ -70,6 +71,9 @@ A search ignores case and accents and reads `ß` as `ss`: `muller` and `mueller`
 words of its text count, each with its first hundred characters, so that no text keeps the database busy. A word of digits finds a
 phone number however it was written, also with the default country's trunk prefix: `040 123` finds `+49 40 123456`.
 Contacts come in the order of their names, family name first, and among equal names in the order they were added.
+`condition()` finds exactly the contacts the search finds, folded and escaped alike, so an application's list of its own
+records, such as its customers, is searched by their contacts the way the address book is, without a second copy of the
+folding.
 
 Names, notes and the lines of a postal address are `PersonalText`, which reads as a `str`. The debug output of a
 contact, of its events and of a `WrittenContact` shows nothing personal, so that logging one doesn't log the person.
@@ -289,7 +293,8 @@ the page it leads to carries `flash.toast`, `{ "type": "success", "message": "co
 `vendor/contacts/toasts.ts` holds the texts, for the place your application shows its toasts. A change made on an older
 version comes back to its form with the conflict under `errors.version`, and one the application refused stays on its
 page with an error toast naming the reason. `menu::<User>()` gives the entry for your navigation while the address book
-is switched on; its label is the key `contacts.title`, which your translations name. The pages' wording comes in German
+is switched on; its label is the key `contacts.title`, which your translations name. `contact_url::<User>(id)` is the
+address of a contact's page, for a link from a record of your own. The pages' wording comes in German
 and English (`vendor/contacts/i18n`); any text can be overridden under the same key in the translations your pages
 share. The messages from the server, a field's validation and a conflict among them, come in the user's language only as
 `ContactsUser::translate` gives them: translate each name of `MESSAGES`, or they show in English. Without the feature

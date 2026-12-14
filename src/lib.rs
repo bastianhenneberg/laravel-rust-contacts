@@ -85,7 +85,7 @@ pub use events::{
 pub use export::{ContactExported, ExportFormat, ExportSection, Exported, ExportedBy, PEOPLE_EXPORTED, export};
 pub use http::PER_PAGE;
 pub use kind::ContactKind;
-pub use menu::{MenuItem, menu};
+pub use menu::{MenuItem, contact_url, menu};
 pub use merging::merge;
 pub use messages::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN,

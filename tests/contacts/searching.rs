@@ -1,5 +1,6 @@
+use laravel::model::{BelongsTo, Relation, create, model};
 use laravel::testing::prelude::*;
-use laravel_rust_contacts::{Contact, ContactKind, WrittenContact, search};
+use laravel_rust_contacts::{Contact, ContactId, ContactKind, WrittenContact, search};
 
 use crate::common::{self, added, email, organization, person, phone};
 
@@ -170,5 +171,87 @@ async fn a_long_word_is_searched_by_its_first_hundred_characters(_app: Applicati
     assert_eq!(found(&"a".repeat(200)).await?.len(), 1);
     assert_eq!(found(&format!("{}b", "a".repeat(100))).await?.len(), 1);
     assert_eq!(found(&format!("{}b", "a".repeat(99))).await?.len(), 0);
+    Ok(())
+}
+
+/// The texts the search folds and escapes, and a word nobody has.
+const SEARCHED: [&str; 14] = [
+    "muller",
+    "MÜLLER",
+    "mueller",
+    "STRAẞE",
+    "иван",
+    "juergen MUELLER",
+    "j.mueller@",
+    "040-123456",
+    "+44 20",
+    "100%",
+    "sure_thing",
+    "%",
+    "_",
+    "müller lovelace",
+];
+
+fn names(contacts: Vec<Contact>) -> Vec<String> {
+    let mut names: Vec<String> = contacts
+        .into_iter()
+        .map(|contact| contact.display_name.into_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_search_as_a_condition_finds_what_the_search_finds(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+
+    for text in SEARCHED.into_iter().chain(["  "]) {
+        let mut expected = found(text).await?;
+        expected.sort();
+        let condition = search(text).condition().await?;
+
+        assert_eq!(
+            names(Contact::query().filter(condition).get().await?),
+            expected,
+            "{text}"
+        );
+    }
+    let narrowed = search("müller").kind(ContactKind::Person).condition().await?;
+    assert_eq!(names(Contact::query().filter(narrowed).get().await?), ["Jürgen Müller"]);
+    Ok(())
+}
+
+/// An application's own rows that point at a contact, as the table `customers` of the tests.
+#[model]
+struct Customer {
+    id: i64,
+    contact_id: ContactId,
+    #[belongs_to]
+    contact: BelongsTo<Contact>,
+}
+
+#[laravel::test(app = common::create_app)]
+async fn an_applications_rows_are_found_by_their_contacts(_app: Application) -> laravel::Result<()> {
+    address_book().await?;
+    for contact in Contact::query().get().await? {
+        create!(Customer { contact_id: contact.id }).await?;
+    }
+
+    for text in SEARCHED {
+        let mut expected = found(text).await?;
+        expected.sort();
+        let customers = Customer::query()
+            .with(Customer::contact)
+            .filter(Customer::contact.exists_where(search(text).condition().await?))
+            .get()
+            .await?;
+        let mut by_contact: Vec<String> = customers
+            .into_iter()
+            .map(|customer| customer.contact.display_name.to_string())
+            .collect();
+        by_contact.sort();
+
+        assert_eq!(by_contact, expected, "{text}");
+    }
     Ok(())
 }
