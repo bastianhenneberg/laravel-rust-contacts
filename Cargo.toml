@@ -30,6 +30,9 @@ icu_properties = "2"
 # whisperfish), the reference data for numbering plans: which trunk prefix a country drops, which lengths are valid
 # and how a number is grouped. The framework has nothing for phone numbers.
 phonenumber = "0.3.10"
+# The confusables skeleton of UTS #39 (MIT/Apache-2.0, unicode-rs, the crate rustc uses for confusable identifiers;
+# tables of Unicode 18), which ICU4X doesn't offer: a domain label that looks like an ASCII one is written in ASCII.
+unicode-security = "0.1"
 
 [dev-dependencies]
 # The framework's own `email` rule, which `EmailAddress` must agree with.

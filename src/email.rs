@@ -17,7 +17,9 @@ use crate::ParseError;
 /// A domain label is written in Unicode only when its letters keep to the scripts UTS #39 calls highly restrictive:
 /// one script, or Latin with the scripts written together in Japanese, Chinese or Korean. Any other label stays in
 /// its ASCII form, as browsers show it, so `pаypal.com` with a Cyrillic `а` is written `xn--pypal-4ve.com` and
-/// can't pass for `paypal.com`.
+/// can't pass for `paypal.com`. A label in one script that looks like an ASCII one, such as `раураӏ` in Cyrillic
+/// alone, stays in ASCII too: its skeleton, the form UTS #39 gives every character that can be confused with
+/// another, is ASCII.
 ///
 /// ```
 /// use laravel_rust_contacts::EmailAddress;
@@ -64,7 +66,7 @@ impl EmailAddress {
             ascii_domain.as_bytes(),
             AsciiDenyList::STD3,
             Hyphens::Allow,
-            |label, _, _| keeps_to_restrictive_scripts(label),
+            |label, _, _| keeps_to_restrictive_scripts(label) && !looks_like_ascii(label),
         );
 
         Ok(Self {
@@ -115,6 +117,12 @@ fn keeps_to_restrictive_scripts(label: &[char]) -> bool {
         || MIXABLE_SCRIPTS
             .iter()
             .any(|mixable| scripts.iter().all(|script| mixable.contains(script)))
+}
+
+/// Whether a label beyond ASCII could be taken for an ASCII one: its skeleton (UTS #39, section 4) is ASCII.
+fn looks_like_ascii(label: &[char]) -> bool {
+    let label: String = label.iter().collect();
+    unicode_security::skeleton(&label).all(|character| character.is_ascii())
 }
 
 /// Whether a character can't be seen or changes how the text around it is shown: a control character (Unicode's
@@ -233,6 +241,22 @@ mod tests {
                 format!("\"{shown}\""),
                 "{text:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_label_that_looks_like_an_ascii_one_stays_in_ascii() {
+        for text in [
+            "a@раураӏ.com",
+            "a@аррӏе.com",
+            "a@xn--80ak6aa92e.com",
+            "a@рау.com",
+            "a@ехсе.com",
+            "a@ı.com",
+        ] {
+            let address = parse(text);
+            assert!(address.as_str().is_ascii(), "{text:?} shows as {:?}", address.as_str());
+            assert_eq!(address.as_str(), address.as_ascii(), "{text:?}");
         }
     }
 

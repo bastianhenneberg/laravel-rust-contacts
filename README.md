@@ -21,10 +21,11 @@ ways of writing the same value are one:
 | `PhoneNumber` | E.164, RFC 3966, libphonenumber's metadata | `040 123456` and `+49 (0) 40 123456` in Germany are both `+4940123456` |
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` is `DE`; `XX` and `XK` are refused |
 
-`EmailAddress` writes a domain label in Unicode only when it keeps to the scripts UTS #39 calls highly restrictive; any
-other label, such as `pаypal` with a Cyrillic `а`, stays in its ASCII form, as browsers show it. It accepts what the
-framework's `email` rule accepts, with spaces around it ignored. A text that doesn't parse answers with a `ParseError`,
-whose message is one of `MESSAGES`, under the name an application translates it by.
+`EmailAddress` writes a domain label in Unicode only when it keeps to the scripts UTS #39 calls highly restrictive and
+doesn't look like an ASCII label, such as `раураӏ` in Cyrillic alone; any other label, such as `pаypal` with a Cyrillic
+`а`, stays in its ASCII form, as browsers show it. It accepts what the framework's `email` rule accepts, with spaces
+around it ignored. A text that doesn't parse answers with a `ParseError`, whose message is one of `MESSAGES`, under the
+name an application translates it by.
 
 ## Limitations
 

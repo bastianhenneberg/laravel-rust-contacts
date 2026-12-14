@@ -22,10 +22,10 @@ nicht speichern, und zwei Schreibweisen desselben Werts sind ein Wert:
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` ist `DE`; `XX` und `XK` werden abgelehnt |
 
 `EmailAddress` schreibt ein Domain-Label nur dann in Unicode, wenn es bei den Schriften bleibt, die UTS #39 „highly
-restrictive“ nennt; jedes andere, etwa `pаypal` mit kyrillischem `а`, bleibt in ASCII, wie Browser es zeigen. Es nimmt
-an, was die Framework-Regel `email` annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht
-einlesen lässt, antwortet mit einem `ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen, über den eine
-Anwendung sie übersetzt.
+restrictive“ nennt, und nicht wie ein ASCII-Label aussieht, etwa `раураӏ` ganz in Kyrillisch; jedes andere, etwa
+`pаypal` mit kyrillischem `а`, bleibt in ASCII, wie Browser es zeigen. Es nimmt an, was die Framework-Regel `email`
+annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht einlesen lässt, antwortet mit einem
+`ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen, über den eine Anwendung sie übersetzt.
 
 ## Grenzen
 
