@@ -56,7 +56,8 @@ pub enum AddressKind {
 #[derive(PartialEq)]
 #[non_exhaustive]
 pub struct ContactEmail {
-    /// The row's key.
+    /// The row's key, which changes with every [`update`](crate::update) of the contact, as the entries are written
+    /// anew: point at the contact, not at an entry.
     pub id: i64,
     /// The contact it belongs to.
     pub contact_id: ContactId,
@@ -76,7 +77,8 @@ pub struct ContactEmail {
 #[derive(PartialEq)]
 #[non_exhaustive]
 pub struct ContactPhone {
-    /// The row's key.
+    /// The row's key, which changes with every [`update`](crate::update) of the contact, as the entries are written
+    /// anew: point at the contact, not at an entry.
     pub id: i64,
     /// The contact it belongs to.
     pub contact_id: ContactId,
@@ -96,7 +98,8 @@ pub struct ContactPhone {
 #[derive(PartialEq)]
 #[non_exhaustive]
 pub struct ContactAddress {
-    /// The row's key.
+    /// The row's key, which changes with every [`update`](crate::update) of the contact, as the entries are written
+    /// anew: point at the contact, not at an entry.
     pub id: i64,
     /// The contact it belongs to.
     pub contact_id: ContactId,

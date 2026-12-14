@@ -453,3 +453,14 @@ async fn a_number_without_country_code_belongs_to_the_country_the_application_ch
     assert_eq!(contact.phones[0].number.e164(), "+431234567");
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn a_change_writes_the_entries_anew(_app: Application) -> laravel::Result<()> {
+    let contact = added(ada()).await?;
+
+    let changed = update(contact.id, contact.version, ada()).await?;
+
+    assert_eq!(changed.emails[0].address, contact.emails[0].address);
+    assert_ne!(changed.emails[0].id, contact.emails[0].id);
+    Ok(())
+}

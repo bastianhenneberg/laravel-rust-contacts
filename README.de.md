@@ -47,7 +47,7 @@ Das Land ist das, zu dem eine Telefonnummer ohne Ländervorwahl gehört; ohne An
 | Funktion | Was sie tut |
 |---|---|
 | `create(written)` | Legt einen `WrittenContact` an und nennt andere Kontakte mit einer seiner E-Mail-Adressen oder Telefonnummern als `possible_duplicates` |
-| `update(id, seen_version, written)` | Macht den Kontakt zu dem, was `written` enthält, Listen eingeschlossen, wenn er noch auf `seen_version` steht |
+| `update(id, seen_version, written)` | Macht den Kontakt zu dem, was `written` enthält, Listen eingeschlossen, wenn er noch auf `seen_version` steht; die Einträge seiner Listen werden neu geschrieben, mit neuen `id`s |
 | `delete(id, seen_version)` | Löscht den Kontakt mit seinen Listen, wenn er noch auf `seen_version` steht |
 | `find(id)`, `find_many(&ids)` | Liest Kontakte mit ihren Listen: vier Abfragen, egal wie viele |
 | `with_email(&address)` | Die Kontakte mit einer E-Mail-Adresse, in beliebiger Schreibung |
@@ -72,6 +72,9 @@ ihrer Namen, Nachname zuerst, bei gleichen Namen in der Reihenfolge, in der sie 
 Namen, Notizen und die Zeilen einer Anschrift sind `PersonalText`, das sich wie ein `str` liest. Die Debug-Ausgabe
 eines Kontakts, seiner Ereignisse und eines `WrittenContact` zeigt nichts Persönliches; wer eines davon loggt, loggt
 also nicht die Person.
+
+Eine Anwendung zeigt auf einen Kontakt, nie auf einen Eintrag seiner Listen: `update` schreibt die Einträge neu, eine
+gespeicherte `delivery_address_id` zeigte nach dem nächsten ins Leere.
 
 Kontakte nur über diese Funktionen schreiben: Sie pflegen die Spalten, aus denen Suche und Reihenfolge lesen.
 
