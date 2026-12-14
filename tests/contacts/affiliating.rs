@@ -240,3 +240,13 @@ async fn a_person_moved_further_down_lands_at_the_place_asked_for(_app: Applicat
     Ok(())
 }
 
+#[laravel::test(app = common::create_app)]
+async fn a_blank_function_is_no_function(_app: Application) -> laravel::Result<()> {
+    let ada = added(person("Ada", "Lovelace")).await?;
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+
+    let place = affiliate(ada.id, engines.id, as_("   ")).await?;
+
+    assert_eq!(place.function, None);
+    Ok(())
+}
