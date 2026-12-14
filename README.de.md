@@ -33,11 +33,11 @@ annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht ei
 `ContactsServiceProvider` nimmt die Tabellen in die Migrationen der Anwendung auf: `contacts` sowie `contact_emails`,
 `contact_phones` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner Position,
 `contact_affiliations` mit den Personen der Unternehmen und `contact_merges` mit den Schlüsseln zusammengeführter
-Kontakte. Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die Migration die
-Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen Datenbanknutzer mit dem Recht `CREATE` auf
-die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm` eine vertrauenswürdige Erweiterung, die
-keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die Anwendung nur liest und schreibt, wird
-abgelehnt.
+Kontakte. Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die
+Migration die Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen Datenbanknutzer mit dem
+Recht `CREATE` auf die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm` eine vertrauenswürdige
+Erweiterung, die keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die Anwendung nur liest und
+schreibt, wird abgelehnt.
 
 ```rust
 providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));

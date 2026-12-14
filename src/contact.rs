@@ -53,8 +53,8 @@ impl fmt::Display for ContactId {
 /// [`with_email`](crate::with_email), which load its email addresses, phone numbers and postal addresses, each in
 /// the order the contact prefers. Change it only through [`create`](crate::create), [`update`](crate::update) and
 /// [`delete`](crate::delete), its places at organizations only through [`affiliate`](crate::affiliate) and
-/// [`unaffiliate`](crate::unaffiliate), and merge it through [`merge`](crate::merge): they keep its version, its folded name and its search words in step, and tell the
-/// application what changed.
+/// [`unaffiliate`](crate::unaffiliate), and merge it through [`merge`](crate::merge): they keep its version, its
+/// folded name and its search words in step, and tell the application what changed.
 #[model(table = "contacts")]
 #[derive(PartialEq)]
 #[non_exhaustive]

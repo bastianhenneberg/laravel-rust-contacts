@@ -148,8 +148,8 @@ async fn a_removal_from_an_organization_locks_both_contacts_before_it_reads_or_w
 
 /// The statements of a merge of two contacts with two email addresses, two phone numbers and a postal address each,
 /// without SQLite's two writes for its locks: begin, two locks with five lists each, the contact, its three lists
-/// deleted and written anew, its places read and locked, the trail moved on and added to, the other contact deleted, the contact read back with
-/// its lists, commit.
+/// deleted and written anew, its places read and locked, the trail moved on and added to, the other contact deleted,
+/// the contact read back with its lists, commit.
 const MERGE_STATEMENTS: usize = 31;
 
 #[laravel::test(app = common::create_app)]
