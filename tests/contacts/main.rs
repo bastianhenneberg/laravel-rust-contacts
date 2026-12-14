@@ -10,4 +10,5 @@ mod regressions;
 mod routes;
 mod schema;
 mod searching;
+mod without_view;
 mod writing;

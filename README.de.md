@@ -133,8 +133,9 @@ impl ContactsUser for User {
 ```
 
 Mit laravel-rust-permissions beantwortet das eine Gruppe `contacts` mit `contacts.view`, `contacts.create`,
-`contacts.update`, `contacts.delete` und `contacts.merge`. Wer `View` darf, sieht alle Kontakte. Zwei weitere Methoden
-haben eine Vorgabe:
+`contacts.update`, `contacts.delete` und `contacts.merge`. Wer `View` darf, sieht alle Kontakte, und jede Route
+verlangt `View`, weil jede mit Kontakten antwortet: Die anderen Rechte kommen dazu, eine Rolle, die Kontakte ändern
+darf, braucht also auch `contacts.view`. Zwei weitere Methoden haben eine Vorgabe:
 
 - `links(&ids)`: was die Anwendung neben jedem Kontakt zeigt, etwa „Kunde K-10023“ mit dem Weg zum Kunden, als
   `ContactLink::new(label, href)`. Einmal für eine ganze Seite gefragt, also mit einer Abfrage je Art von Link
@@ -155,14 +156,14 @@ routing.web(|route| {
 | Methode | Pfad | Recht | Antwort |
 |---|---|---|---|
 | `GET` | `/contacts` | `View` | die Kontakte zu `q`, der Art `kind` (`individual` oder `org`), 25 je Seite (`page`), jeder mit seinen `links` |
-| `POST` | `/contacts` | `Create` | `201` mit `contact` und `possible_duplicates` |
+| `POST` | `/contacts` | `View`, `Create` | `201` mit `contact` und `possible_duplicates` |
 | `GET` | `/contacts/{contact}` | `View` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
-| `PUT` | `/contacts/{contact}` | `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |
-| `DELETE` | `/contacts/{contact}` | `Delete` | `204`; der Body nennt die `version` |
-| `POST` | `/contacts/{contact}/merges` | `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
+| `PUT` | `/contacts/{contact}` | `View`, `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |
+| `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; der Body nennt die `version` |
+| `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
 | `GET` | `/contacts/{contact}/people` | `View` | die Personen eines Unternehmens, 25 je Seite; keine bei einer Person |
-| `PUT` | `/contacts/{contact}/people/{person}` | `Update` | der Platz der Person im Unternehmen, aus einer `WrittenAffiliation` |
-| `DELETE` | `/contacts/{contact}/people/{person}` | `Update` | `204` |
+| `PUT` | `/contacts/{contact}/people/{person}` | `View`, `Update` | der Platz der Person im Unternehmen, aus einer `WrittenAffiliation` |
+| `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
 
 Jede Route antwortet in derselben Reihenfolge: `404`, solange das Adressbuch ausgeschaltet ist, ein Gast abgewiesen wie
 von `Authenticate` des Frameworks, `403` für jemanden, der nicht darf, `404` für einen Kontakt, den es nicht gibt, und

@@ -10,10 +10,12 @@ use crate::{ContactId, MESSAGES};
 /// What someone may do in the address book, as the application decides through [`ContactsUser::may`].
 ///
 /// Everyone who may [`View`](Self::View) sees every contact: the address book is shared, not divided among its users.
+/// Every route needs `View`, as each answers with contacts: the other abilities come on top of it, so give a role that
+/// may change contacts `View` as well.
 ///
 /// | Ability | Routes |
 /// |---|---|
-/// | `View` | the list and search, a contact, an organization's people |
+/// | `View` | every route; alone, the list and search, a contact, an organization's people |
 /// | `Create` | adding a contact |
 /// | `Update` | changing a contact, placing a person at an organization and removing them |
 /// | `Delete` | deleting a contact |

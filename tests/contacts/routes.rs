@@ -116,6 +116,25 @@ async fn the_ability_comes_before_the_contact_and_the_input(app: Application) ->
 }
 
 #[laravel::test(app = common::create_app)]
+async fn every_route_needs_view_and_tells_nothing_without_it(app: Application) -> laravel::Result<()> {
+    use ContactAbility::{Create, Delete, Merge, Update};
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let ada = added(person("Ada", "Lovelace")).await?;
+    let user = User::may_do(&[Create, Update, Delete, Merge]).await?;
+
+    for (method, path, _, body) in every_route(engines.id, ada.id) {
+        let response = send(&app, method, &path, Some(&user), body).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {path}");
+        let text = response.text();
+        assert!(
+            !text.contains("Lovelace") && !text.contains("Analytical"),
+            "{method} {path}: {text}"
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
 async fn the_contact_comes_before_the_input(app: Application) -> laravel::Result<()> {
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let ada = added(person("Ada", "Lovelace")).await?;
@@ -233,7 +252,7 @@ async fn the_list_pages_in_a_fixed_order(app: Application) -> laravel::Result<()
 
 #[laravel::test(app = common::create_app)]
 async fn a_contact_is_added_with_its_possible_duplicates(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Create]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Create]).await?;
     let first = added(ada()).await?;
 
     let response = send(
@@ -283,7 +302,7 @@ async fn a_contact_is_added_with_its_possible_duplicates(app: Application) -> la
 
 #[laravel::test(app = common::create_app)]
 async fn a_contact_that_doesnt_pass_is_not_added(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Create]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Create]).await?;
 
     let response = send(&app, "POST", "/crm/contacts", Some(&user), Some(nameless())).await;
     response.assert_unprocessable();
@@ -336,7 +355,7 @@ async fn a_contact_is_shown_with_its_links_also_by_a_merged_key(app: Application
 
 #[laravel::test(app = common::create_app)]
 async fn a_contact_is_changed_on_the_version_it_was_read(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Update]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let lovelace = added(ada()).await?;
 
     let response = send(
@@ -368,7 +387,7 @@ async fn a_contact_is_changed_on_the_version_it_was_read(app: Application) -> la
 
 #[laravel::test(app = common::create_app)]
 async fn a_change_on_an_old_version_answers_with_the_contact_as_it_is(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Update]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let lovelace = added(ada()).await?;
     let path = format!("/crm/contacts/{}", lovelace.id);
     let change = |family: &str| json!({ "version": 1, "kind": "individual", "family_name": family });
@@ -392,7 +411,7 @@ async fn a_change_on_an_old_version_answers_with_the_contact_as_it_is(app: Appli
 
 #[laravel::test(app = common::create_app)]
 async fn a_change_that_doesnt_pass_changes_nothing(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Update]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let path = format!("/crm/contacts/{}", engines.id);
 
@@ -423,7 +442,7 @@ async fn a_change_that_doesnt_pass_changes_nothing(app: Application) -> laravel:
 
 #[laravel::test(app = common::create_app)]
 async fn a_contact_is_deleted_on_the_version_it_was_read(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Delete]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Delete]).await?;
     let lovelace = added(ada()).await?;
     let path = format!("/crm/contacts/{}", lovelace.id);
 
@@ -445,7 +464,7 @@ async fn a_contact_is_deleted_on_the_version_it_was_read(app: Application) -> la
 
 #[laravel::test(app = common::refusing)]
 async fn the_application_keeps_a_contact_with_its_reason(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Delete]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Delete]).await?;
     let lovelace = added(ada()).await?;
 
     let response = send(
@@ -465,7 +484,7 @@ async fn the_application_keeps_a_contact_with_its_reason(app: Application) -> la
 
 #[laravel::test(app = common::create_app)]
 async fn a_contact_is_merged_into_the_one_the_path_names(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Merge]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Merge]).await?;
     let lovelace = added(ada()).await?;
     let king = added(person("Ada", "King")).await?;
     let path = format!("/crm/contacts/{}/merges", lovelace.id);
@@ -493,7 +512,7 @@ async fn a_contact_is_merged_into_the_one_the_path_names(app: Application) -> la
 
 #[laravel::test(app = common::create_app)]
 async fn a_merge_that_doesnt_pass_merges_nothing(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Merge]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Merge]).await?;
     let lovelace = added(ada()).await?;
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let path = format!("/crm/contacts/{}/merges", lovelace.id);
@@ -579,7 +598,7 @@ async fn people_are_placed_listed_and_removed(app: Application) -> laravel::Resu
 
 #[laravel::test(app = common::create_app)]
 async fn a_place_that_doesnt_pass_is_not_made(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Update]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?;
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let lovelace = added(person("Ada", "Lovelace")).await?;
 
@@ -615,7 +634,7 @@ async fn a_place_that_doesnt_pass_is_not_made(app: Application) -> laravel::Resu
 
 #[laravel::test(app = common::create_app)]
 async fn a_body_past_the_limit_is_refused(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Create]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Create]).await?;
     let note = "x".repeat(300 * 1024);
 
     let response = send(
@@ -634,7 +653,7 @@ async fn a_body_past_the_limit_is_refused(app: Application) -> laravel::Result<(
 
 #[laravel::test(app = common::refusing)]
 async fn the_application_keeps_two_contacts_apart_with_its_reason(app: Application) -> laravel::Result<()> {
-    let user = User::may_do(&[ContactAbility::Merge]).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Merge]).await?;
     let lovelace = added(ada()).await?;
     let king = added(person("Ada", "King")).await?;
 

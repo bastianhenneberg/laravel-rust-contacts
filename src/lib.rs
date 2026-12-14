@@ -97,17 +97,20 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 ///
 /// Mount them among the application's web routes, under the prefix it chooses; they answer under `/contacts`:
 ///
+/// Every route needs [`View`](ContactAbility::View), and a route that changes something its own ability as well:
+/// each answers with contacts.
+///
 /// | Method | Path | Ability | Answer |
 /// |---|---|---|---|
 /// | `GET` | `/contacts` | `View` | a page of contacts found by `q`, of `kind` (`individual` or `org`), each with its links |
-/// | `POST` | `/contacts` | `Create` | `201` with the contact and its possible duplicates |
+/// | `POST` | `/contacts` | `View` and `Create` | `201` with the contact and its possible duplicates |
 /// | `GET` | `/contacts/{contact}` | `View` | the contact with its links; a merged key shows the contact it went into |
-/// | `PUT` | `/contacts/{contact}` | `Update` | the changed contact |
-/// | `DELETE` | `/contacts/{contact}` | `Delete` | `204` |
-/// | `POST` | `/contacts/{contact}/merges` | `Merge` | the contact after `from` went into it |
+/// | `PUT` | `/contacts/{contact}` | `View` and `Update` | the changed contact |
+/// | `DELETE` | `/contacts/{contact}` | `View` and `Delete` | `204` |
+/// | `POST` | `/contacts/{contact}/merges` | `View` and `Merge` | the contact after `from` went into it |
 /// | `GET` | `/contacts/{contact}/people` | `View` | a page of an organization's people |
-/// | `PUT` | `/contacts/{contact}/people/{person}` | `Update` | the person's place at the organization |
-/// | `DELETE` | `/contacts/{contact}/people/{person}` | `Update` | `204` |
+/// | `PUT` | `/contacts/{contact}/people/{person}` | `View` and `Update` | the person's place at the organization |
+/// | `DELETE` | `/contacts/{contact}/people/{person}` | `View` and `Update` | `204` |
 ///
 /// A change of a contact names the `version` it was made on, and a merge the `from_version` of the contact that goes;
 /// when either changed since, the route answers `409` with `message` and the contact as it is now under `current`.
@@ -130,12 +133,11 @@ pub fn routes<U: ContactsUser>(route: &mut Router) {
         .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(LimitBody::bytes(http::BODY_LIMIT))
+        .middleware(Allows::<U>::to(View))
         .group(|route| {
-            route.get("", contacts::index::<U>).middleware(Allows::<U>::to(View));
+            route.get("", contacts::index::<U>);
             route.post("", contacts::store).middleware(Allows::<U>::to(Create));
-            route
-                .get("/{contact}", contacts::show::<U>)
-                .middleware(Allows::<U>::to(View));
+            route.get("/{contact}", contacts::show::<U>);
             route
                 .put("/{contact}", contacts::update::<U>)
                 .middleware(Allows::<U>::to(Update));
@@ -145,9 +147,7 @@ pub fn routes<U: ContactsUser>(route: &mut Router) {
             route
                 .post("/{contact}/merges", merges::store::<U>)
                 .middleware(Allows::<U>::to(Merge));
-            route
-                .get("/{contact}/people", people::index)
-                .middleware(Allows::<U>::to(View));
+            route.get("/{contact}/people", people::index);
             route
                 .put("/{contact}/people/{person}", people::update)
                 .middleware(Allows::<U>::to(Update));

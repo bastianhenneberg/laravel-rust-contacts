@@ -38,7 +38,8 @@ All notable changes to this crate are documented here. The format follows
   of merged contacts: `find`, `find_many` and the new `resolve` follow them.
 - `routes::<User>`: the address book as JSON under `/contacts`, to list and search, show, add, change, delete and
   merge contacts and to place people at organizations, 25 to a page in a fixed order. Each route asks the application's
-  `ContactsUser` whether the user `may` do the `ContactAbility` before it reads the contact or the input (`403`), then
+  `ContactsUser` whether the user `may` `View`, and a route that changes something whether they may do its own
+  `ContactAbility` as well, before it reads the contact or the input (`403`), then
   answers `404` for a contact that isn't there and only then `422`; a change on an older version answers `409` with
   the contact as it is now, a refusal of the application `409` with its reason. A body may be at most 256 KiB.
 - `ContactsUser::links`, what the application shows beside each contact, asked once for a page, and

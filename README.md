@@ -127,8 +127,9 @@ impl ContactsUser for User {
 ```
 
 With laravel-rust-permissions, a group `contacts` with `contacts.view`, `contacts.create`, `contacts.update`,
-`contacts.delete` and `contacts.merge` answers it. Everyone who may `View` sees every contact. Two more methods have a
-default:
+`contacts.delete` and `contacts.merge` answers it. Everyone who may `View` sees every contact, and every route needs
+`View`, as each answers with contacts: the other abilities come on top of it, so a role that may change contacts needs
+`contacts.view` as well. Two more methods have a default:
 
 - `links(&ids)`: what the application shows beside each contact, such as "Customer K-10023" leading to the customer, as
   `ContactLink::new(label, href)`. Asked once for a whole page, so answer with one query per kind of link; it depends on
@@ -149,14 +150,14 @@ routing.web(|route| {
 | Method | Path | Ability | Answer |
 |---|---|---|---|
 | `GET` | `/contacts` | `View` | the contacts found by `q`, of `kind` (`individual` or `org`), 25 to a page (`page`), each with its `links` |
-| `POST` | `/contacts` | `Create` | `201` with `contact` and `possible_duplicates` |
+| `POST` | `/contacts` | `View`, `Create` | `201` with `contact` and `possible_duplicates` |
 | `GET` | `/contacts/{contact}` | `View` | the contact with its `links`; a merged key shows the contact it went into |
-| `PUT` | `/contacts/{contact}` | `Update` | the contact changed into the body, a `WrittenContact` with its `version` |
-| `DELETE` | `/contacts/{contact}` | `Delete` | `204`; the body names the `version` |
-| `POST` | `/contacts/{contact}/merges` | `Merge` | the contact after `from` (at `from_version`) went into it (at `version`) |
+| `PUT` | `/contacts/{contact}` | `View`, `Update` | the contact changed into the body, a `WrittenContact` with its `version` |
+| `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; the body names the `version` |
+| `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | the contact after `from` (at `from_version`) went into it (at `version`) |
 | `GET` | `/contacts/{contact}/people` | `View` | an organization's people, 25 to a page; none for a person |
-| `PUT` | `/contacts/{contact}/people/{person}` | `Update` | the person's place at the organization, from a `WrittenAffiliation` |
-| `DELETE` | `/contacts/{contact}/people/{person}` | `Update` | `204` |
+| `PUT` | `/contacts/{contact}/people/{person}` | `View`, `Update` | the person's place at the organization, from a `WrittenAffiliation` |
+| `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
 
 Every route answers in the same order: `404` while the address book is switched off, a guest turned away as the
 framework's `Authenticate` does, `403` to someone who may not, `404` for a contact that isn't there, and only then
