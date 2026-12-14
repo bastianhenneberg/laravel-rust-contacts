@@ -13,10 +13,11 @@ fn every_error_has_its_message_in_the_list() {
             ParseError::PhoneNumberWithoutCountry,
             "contacts_phone_number_without_country",
         ),
+        (ParseError::PhoneNumberAmbiguous, "contacts_phone_number_ambiguous"),
         (ParseError::CountryCode, "contacts_country_code_unknown"),
     ] {
         assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
         assert_eq!(error.to_string(), error.message());
     }
-    assert_eq!(MESSAGES.len(), 5);
+    assert_eq!(MESSAGES.len(), 6);
 }

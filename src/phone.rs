@@ -45,12 +45,27 @@ impl PhoneNumber {
     ///   no numbering plan of its own, such as Antarctica (`AQ`).
     pub fn parse(text: &str, default_country: CountryCode) -> Result<Self, ParseError> {
         let text = trimmed(text)?;
-        let parsed = if let Some(international) = with_country_code(text, default_country) {
-            phonenumber::parse(None, international)
-        } else {
-            phonenumber::parse(Some(numbering_plan(default_country)?), text)
-        };
-        Self::from_parsed(parsed)
+        let mut numbers = Vec::new();
+        let mut first_error = None;
+        for reading in readings(text, default_country) {
+            let number = match reading {
+                Reading::National => numbering_plan(default_country)
+                    .and_then(|plan| Self::from_parsed(phonenumber::parse(Some(plan), text))),
+                Reading::International(international) => Self::from_parsed(phonenumber::parse(None, international)),
+            };
+            match number {
+                Ok(number) if !numbers.contains(&number) => numbers.push(number),
+                Ok(_) => {}
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        match numbers.len() {
+            1 => Ok(numbers.remove(0)),
+            0 => Err(first_error.unwrap_or(ParseError::PhoneNumber)),
+            _ => Err(ParseError::PhoneNumberAmbiguous),
+        }
     }
 
     /// Reads a number written with its country code, as `+49 40 123456` or as the `tel:` URI of RFC 3966 that
@@ -132,27 +147,50 @@ fn trimmed(text: &str) -> Result<&str, ParseError> {
     Ok(text)
 }
 
-/// The number after a `+` when it was written with its country code: as `+39 …`, or after the default country's
-/// international prefix, such as `0039 …` in Germany or `011 39 …` in the United States. Such a number is read
-/// without the default country, because phonenumber 0.3.10 would drop that country's trunk prefix from another
-/// country's number: `0039 06 …` from Germany would become `+39 6 …`. As libphonenumber does, the number starts at
-/// its first digit or `+`, so `Tel. 0039 …` is one too.
-fn with_country_code(text: &str, default_country: CountryCode) -> Option<String> {
+/// One way to read a number: in the default country's numbering plan, or after a `+`.
+enum Reading {
+    National,
+    International(String),
+}
+
+/// The ways a number can be read. One with a `+` is read after it; one after the default country's international
+/// prefix, such as `0039 …` in Germany or `011 39 …` in the United States, as if a `+` stood there; any other in the
+/// default country. A number after a `+` is read without the default country, because phonenumber 0.3.10 would drop
+/// that country's trunk prefix from another country's number: `0039 06 …` from Germany would become `+39 6 …`. As
+/// libphonenumber does, the number starts at its first digit or `+`, so `Tel. 0039 …` is one too.
+///
+/// A number starting with `00` is also read with `00` as `+`, the way much of the world dials, where the default
+/// country's prefix is another: Thailand's `00[1-9]` takes a carrier's digit, and Indonesia's `00[89]` doesn't
+/// match `0064` at all.
+fn readings(text: &str, default_country: CountryCode) -> Vec<Reading> {
     let number = text.trim_start_matches(|character: char| character != '+' && !character.is_ascii_digit());
     if number.starts_with('+') {
-        return Some(number.to_owned());
+        return vec![Reading::International(number.to_owned())];
     }
     let digits: Vec<(usize, char)> = number
         .char_indices()
         .filter(|(_, character)| character.is_ascii_digit())
         .collect();
     let digits_only: String = digits.iter().map(|(_, digit)| digit).collect();
-    let international_prefix = DATABASE.by_id(default_country.as_str())?.international_prefix()?;
-    let prefix = international_prefix
-        .find(&digits_only)
-        .filter(|found| found.start() == 0)?;
-    let (country_code_starts, _) = digits.get(prefix.end())?;
-    Some(format!("+{}", &number[*country_code_starts..]))
+    let after_digits = |count: usize| {
+        digits
+            .get(count)
+            .map(|(country_code_starts, _)| Reading::International(format!("+{}", &number[*country_code_starts..])))
+    };
+    let prefix = DATABASE
+        .by_id(default_country.as_str())
+        .and_then(|plan| plan.international_prefix())
+        .and_then(|international_prefix| international_prefix.find(&digits_only))
+        .filter(|found| found.start() == 0)
+        .map(|found| found.end());
+    let mut readings: Vec<Reading> = match prefix {
+        Some(length) => after_digits(length).into_iter().collect(),
+        None => vec![Reading::National],
+    };
+    if digits_only.starts_with("00") && prefix != Some(2) {
+        readings.extend(after_digits(2));
+    }
+    readings
 }
 
 /// Whether a number's E.164 form is a number in use that reads back as itself. Checking the form rather than the
@@ -315,6 +353,36 @@ mod tests {
             }
         }
         assert!(checked > 1400, "{checked}");
+    }
+
+    #[test]
+    fn a_number_dialed_with_00_where_the_prefix_takes_a_carriers_digit_is_refused_when_it_could_be_two() {
+        for (text, default) in [
+            ("00 420 212 345 678", "TH"),
+            ("00 420 212 345 678", "SG"),
+            ("00 420 212 345 678", "KH"),
+            ("00 1 649-712-1234", "BO"),
+            ("00 64 3 234 5678", "ID"),
+            ("00 93 23 456 7890", "HK"),
+        ] {
+            assert_eq!(
+                PhoneNumber::parse(text, country(default)),
+                Err(ParseError::PhoneNumberAmbiguous),
+                "{text:?} from {default}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_dialed_with_00_or_a_carriers_prefix_is_read_when_only_one_reading_is_a_number() {
+        for (text, default, e164) in [
+            ("001 49 30 1234567", "TH", "+49301234567"),
+            ("008 64 3 234 5678", "ID", "+6432345678"),
+            ("0014 39 02 1234 5678", "BR", "+390212345678"),
+            ("00 49 30 1234567", "TH", "+49301234567"),
+        ] {
+            assert_eq!(parse(text, default).e164(), e164, "{text:?} from {default}");
+        }
     }
 
     #[test]

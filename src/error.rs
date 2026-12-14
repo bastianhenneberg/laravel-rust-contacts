@@ -1,7 +1,8 @@
 use std::fmt;
 
 use crate::messages::{
-    COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, KIND_UNKNOWN, PHONE_NUMBER_INVALID, PHONE_NUMBER_WITHOUT_COUNTRY,
+    COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, KIND_UNKNOWN, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID,
+    PHONE_NUMBER_WITHOUT_COUNTRY,
 };
 
 /// Why a text isn't one of the package's values. It displays as its message, one of [`MESSAGES`](crate::MESSAGES).
@@ -25,6 +26,10 @@ pub enum ParseError {
     PhoneNumber,
     /// A phone number without its country code, where the default country can't stand in for it.
     PhoneNumberWithoutCountry,
+    /// A phone number dialed with `00` that, from the default country, reads as two different numbers: one where
+    /// the international prefix also takes a carrier's digit, as Thailand's `00[1-9]` does, and one where `00`
+    /// stands for `+`.
+    PhoneNumberAmbiguous,
     /// Not a [`CountryCode`](crate::CountryCode).
     CountryCode,
 }
@@ -39,6 +44,7 @@ impl ParseError {
             Self::EmailAddress => EMAIL_ADDRESS_INVALID,
             Self::PhoneNumber => PHONE_NUMBER_INVALID,
             Self::PhoneNumberWithoutCountry => PHONE_NUMBER_WITHOUT_COUNTRY,
+            Self::PhoneNumberAmbiguous => PHONE_NUMBER_AMBIGUOUS,
             Self::CountryCode => COUNTRY_CODE_UNKNOWN,
         }
     }
