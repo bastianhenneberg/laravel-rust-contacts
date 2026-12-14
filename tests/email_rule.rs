@@ -1,5 +1,6 @@
-//! `EmailAddress` accepts exactly what the framework's `email` rule accepts: a form validated with the rule never
-//! holds an address the package refuses, and the package never stores one the rule would refuse.
+//! `EmailAddress` accepts what the framework's `email` rule accepts: the package never stores an address the rule
+//! would refuse, and refuses only one with a character that can't be seen or turns the text around, which its own
+//! tests cover.
 
 use laravel::validation::Validate;
 use laravel_rust_contacts::EmailAddress;

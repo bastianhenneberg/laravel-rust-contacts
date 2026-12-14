@@ -1,6 +1,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::GeneralCategory;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::ParseError;
@@ -33,11 +35,13 @@ impl EmailAddress {
     /// # Errors
     ///
     /// [`ParseError::EmailAddress`] when the framework's `email` rule would refuse the text: no `@`, a local part
-    /// that RFC 5322 doesn't allow or longer than 64 characters, a domain that IDNA doesn't allow, a domain ending
-    /// in a dot, or an address longer than 254 characters with its domain in ASCII.
+    /// that RFC 5322 doesn't allow or longer than 64 bytes, a domain that IDNA doesn't allow, a domain ending in a dot, or an address longer
+    /// than 254 characters with its domain in ASCII. Beyond the rule, an address with a character that can't be
+    /// seen or that turns the text around, such as a zero-width space or a right-to-left override, is refused too:
+    /// it would show as another address.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let text = text.trim();
-        if text.chars().any(char::is_control) {
+        if text.chars().any(is_invisible) {
             return Err(ParseError::EmailAddress);
         }
         let (local, domain) = text.rsplit_once('@').ok_or(ParseError::EmailAddress)?;
@@ -76,6 +80,19 @@ impl EmailAddress {
     pub fn to_lowercase(&self) -> String {
         self.address.to_lowercase()
     }
+}
+
+/// Whether a character can't be seen or changes how the text around it is shown: a control character (Unicode's
+/// general category Cc), a format character such as a zero-width space, a byte order mark or a bidi override (Cf),
+/// or a line or paragraph separator (Zl, Zp).
+fn is_invisible(character: char) -> bool {
+    matches!(
+        CodePointMapData::<GeneralCategory>::new().get(character),
+        GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator
+    )
 }
 
 /// RFC 5322's local part, as the framework's `email` rule checks it: at most 64 bytes, and letters beyond ASCII
@@ -195,6 +212,15 @@ mod tests {
             "taylor@laravel com",
             "taylor@laravel.com\nBcc: x@y.z",
             "taylor\u{0}@laravel.com",
+            "\"taylor\totwell\"@laravel.com",
+            "taylor\u{202e}moc.live@laravel.com",
+            "\u{200b}taylor@laravel.com",
+            "\u{feff}taylor@laravel.com",
+            "\"taylor\u{2028}otwell\"@laravel.com",
+            "\"taylor\u{2029}otwell\"@laravel.com",
+            "taylor\u{200d}@laravel.com",
+            "taylor\u{2066}@laravel.com",
+            "taylor\u{ad}@laravel.com",
             &long_local,
             &long_address,
         ] {

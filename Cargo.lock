@@ -1637,6 +1637,7 @@ name = "laravel-rust-contacts"
 version = "0.0.1"
 dependencies = [
  "email_address",
+ "icu_properties",
  "idna",
  "laravel-rust",
  "laravel-rust-support",

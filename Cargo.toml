@@ -23,6 +23,9 @@ serde = { version = "1", features = ["derive"] }
 # part as RFC 5322 defines it, idna (MIT/Apache-2.0, servo) the domain as UTS #46 and IDNA 2008 define it.
 email_address = { version = "0.2.9", default-features = false }
 idna = "1"
+# Unicode's character properties from ICU4X (Unicode-3.0, the Unicode Consortium), which idna already brings for its
+# mapping: a character's general category, to refuse invisible and bidi control characters in an address.
+icu_properties = "2"
 # Parsing, checking and formatting phone numbers with the metadata of Google's libphonenumber (Apache-2.0,
 # whisperfish), the reference data for numbering plans: which trunk prefix a country drops, which lengths are valid
 # and how a number is grouped. The framework has nothing for phone numbers.
