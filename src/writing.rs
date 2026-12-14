@@ -13,6 +13,11 @@ use crate::settings::Settings;
 use crate::written::{Checked, WrittenContact};
 use crate::{Contact, ContactId, EmailAddress, PhoneNumber};
 
+/// How often a change runs again when the database cancels its transaction for another one: SQLite, which locks the
+/// whole database instead of a row, cancels the second of two changes at the same time, which then finds the contact
+/// changed or waits its turn.
+const ATTEMPTS: u32 = 5;
+
 /// A contact just added, and the contacts that may be the same one.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -112,11 +117,11 @@ pub async fn create(written: WrittenContact) -> laravel::Result<Created> {
 /// - A validation error (`422`) when the contact doesn't pass its checks.
 /// - The database's error.
 pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -> laravel::Result<Contact> {
-    let settings = laravel::resolve::<Settings>().await?;
+    let default_country = laravel::resolve::<Settings>().await?.default_country;
 
-    db::transaction(async |_| {
+    db::transaction_with_attempts(ATTEMPTS, async move |_| {
         let before = locked(id, seen_version).await?;
-        let checked = written.clone().checked(settings.default_country).await?;
+        let checked = written.checked(default_country).await?;
 
         let row = contact_row(&checked).set("version", col("version") + 1);
         db::table("contacts").filter(col("id").eq(id)).update(row).await?;
@@ -146,7 +151,7 @@ pub async fn update(id: ContactId, seen_version: i64, written: WrittenContact) -
 /// - [`Stale`] (`409`) when the contact is no longer at `seen_version`: someone changed what is about to be deleted.
 /// - The database's error.
 pub async fn delete(id: ContactId, seen_version: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    db::transaction_with_attempts(ATTEMPTS, async |_| {
         let contact = locked(id, seen_version).await?;
         db::table("contacts").filter(col("id").eq(id)).delete().await?;
         ContactDeleted { contact }.dispatch().await?;
