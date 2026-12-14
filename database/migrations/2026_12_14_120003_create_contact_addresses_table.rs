@@ -13,7 +13,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("locality").length(120);
             table.string("region").length(120).nullable();
             table.char("country").length(2);
-            // The first address of a kind is the one used for it...
+            // The contact's addresses in the order they prefer them; the first of a kind is the one used for it.
             table.small_integer("position");
 
             table.check(

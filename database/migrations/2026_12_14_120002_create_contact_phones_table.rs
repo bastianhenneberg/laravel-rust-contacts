@@ -5,9 +5,11 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .create("contact_phones", |table| {
             table.id();
             table.foreign_id("contact_id").constrained().cascade_on_delete();
-            // The number as a `tel:` URI of RFC 3966, with its extension...
+            // The number as a `tel:` URI of RFC 3966 in E.164 form, with its extension: what the number is read back
+            // from.
             table.string("number").length(64);
-            // Without the extension, how two numbers are compared...
+            // The number in E.164 form without its extension, which two numbers are compared by: a duplicate and a
+            // search find the line, whatever extension was dialed.
             table.string("e164").length(16);
             table.string("kind").length(16);
             table.small_integer("position");
