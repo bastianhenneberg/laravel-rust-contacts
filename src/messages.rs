@@ -42,9 +42,9 @@ laravel_rust_support::messages! {
     /// The answer to a change of a contact that someone else changed since it was read.
     CONTACT_CHANGED = "Someone else has changed this contact in the meantime. Reload it to see their change.";
     /// What the MCP tool `contacts_list` does; `:per_page` stands for [`PER_PAGE`](crate::PER_PAGE).
-    LIST_TOOL = "Lists contacts, :per_page to a page in the order of their names: with `q`, those with each of its words in a \
-        name, an email address or a phone number; with `kind`, only people (`individual`) or only organizations \
-        (`org`).";
+    LIST_TOOL = "Lists contacts, :per_page to a page in the order of their names: with `search`, those with each of its \
+        words in a name, an email address or a phone number; with `kind`, only people (`individual`) or only \
+        organizations (`org`).";
     /// What the MCP tool `contacts_show` does.
     SHOW_TOOL = "Shows a contact with its email addresses, phone numbers, postal addresses, organizations or people, \
         links and `version`. The key of a merged contact shows the contact it went into.";

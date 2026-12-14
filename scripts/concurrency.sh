@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Runs the test of two MCP changes at the same time, which the suite leaves out, against a PostgreSQL 18, a MySQL 8.4
+# and a MariaDB 11.8 of its own and SQLite: it needs a database without the transaction a test runs in. Run it after a
+# change to how a change locks its contacts. The databases are removed at the end; the SQLite file goes into a folder
+# of its own under $TMPDIR, removed as well.
+set -euo pipefail
+
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+run="laravel-rust-contacts-concurrency-$$"
+sqlite=$(mktemp -d)
+
+cleanup() {
+    docker rm -fv "$run-postgres" "$run-mysql" "$run-mariadb" >/dev/null 2>&1 || true
+    rm -rf -- "${sqlite:?}"
+}
+trap cleanup EXIT
+docker run -d --name "$run-postgres" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=laravel postgres:18-alpine >/dev/null
+docker run -d --name "$run-mysql" -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=laravel mysql:8.4 >/dev/null
+docker run -d --name "$run-mariadb" -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=laravel mariadb:11.8 >/dev/null
+until docker exec "$run-postgres" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; do sleep 1; done
+until docker exec "$run-mysql" mysqladmin ping -h 127.0.0.1 -proot >/dev/null 2>&1; do sleep 2; done
+until docker exec "$run-mariadb" mariadb-admin ping -h 127.0.0.1 -proot >/dev/null 2>&1; do sleep 2; done
+# A ping answers before the server takes connections from outside.
+sleep 5
+
+address() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+cd "$root"
+failed=0
+for database in "postgres://postgres:postgres@$(address "$run-postgres")/laravel PostgreSQL" \
+    "mysql://root:root@$(address "$run-mysql")/laravel MySQL" \
+    "mysql://root:root@$(address "$run-mariadb")/laravel MariaDB" \
+    "sqlite://$sqlite/concurrency.sqlite?mode=rwc SQLite"; do
+    echo "== ${database#* }"
+    DATABASE_URL="${database%% *}" cargo test --all-features --locked --test contacts two_changes_at_the_same_time \
+        -- --ignored --nocapture || failed=1
+done
+exit "$failed"

@@ -199,7 +199,7 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 
 | Werkzeug | Recht | Argumente | Antwort |
 |---|---|---|---|
-| `contacts_list` | `View` | `q`, `kind`, `page` | `data`, jeder Kontakt mit seinen `links`, und `current_page`, `last_page`, `total` |
+| `contacts_list` | `View` | `search`, `kind`, `page` | `data`, jeder Kontakt, wie die Liste ihn zeigt, mit seinen `links`, und `current_page`, `last_page`, `total` |
 | `contacts_show` | `View` | `id` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
 | `contacts_create` | `View`, `Create` | ein `WrittenContact` | `contact` und `possible_duplicates` |
 | `contacts_update` | `View`, `Update` | `id`, `version` und ein `WrittenContact` | der geänderte Kontakt |
@@ -210,13 +210,13 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 | `contacts_unaffiliate` | `View`, `Update` | `id` (das Unternehmen), `person` | `removed` |
 
 Jedes Werkzeug antwortet in der Reihenfolge der Routen: Es fehlt, solange das Adressbuch ausgeschaltet ist; dann „Sie
-dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`,
-ein `from` oder eine `person` ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur `contacts_show` folgt dem
-Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung auf einer älteren Version
-antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter `version` (oder
-`from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er jetzt ist,
-liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die drei lesenden Werkzeuge. Die Beschreibungen der
-Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
+dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`, ein
+`from` oder eine `person` ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur
+`contacts_show` folgt dem Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung
+auf einer älteren Version antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter
+`version` (oder `from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er
+jetzt ist, liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die drei lesenden Werkzeuge. Die
+Beschreibungen der Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
 `ContactsUser::translate` gibt sie in der Sprache der Person. Lassen Sie `:per_page` in einer Übersetzung stehen: Das
 Werkzeug setzt ein, wie viele Einträge eine Seite hat.
 
@@ -321,6 +321,10 @@ Funktionen oben arbeiten trotzdem.
 mit der dort festgelegten Rust-Version aus. Die Seiten: `npm ci`, dann `npm test`, `npm run types:check` und
 `npm run check`; nach einer Änderung an den Props einer Seite schreibt
 `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` `resources/js/wayfinder` neu.
+Nach einer Änderung daran, wie eine Änderung ihre Kontakte sperrt, macht `scripts/concurrency.sh` zwei MCP-Änderungen
+gleichzeitig auf eigenen PostgreSQL-, MySQL-, MariaDB- und SQLite-Datenbanken, was die Suite nicht kann: Es schlägt
+fehl, wenn eine davon scheitert, statt auf die andere zu warten, wie auf SQLite ohne die Sperre, die ein Werkzeug als
+Erstes nimmt.
 
 ## Lizenz
 

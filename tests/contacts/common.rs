@@ -21,6 +21,12 @@ use laravel_rust_contacts::{
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
 pub fn configure() -> ApplicationBuilder {
+    on_the_database().refresh_database()
+}
+
+/// The application of [`configure`] on the database as it is, without a transaction around each test: for two
+/// changes at the same time, which only meet on a database of their own.
+pub fn on_the_database() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
@@ -52,7 +58,6 @@ pub fn configure() -> ApplicationBuilder {
             let _ = middleware;
         })
         .with_envs([("SESSION_DRIVER", "memory")])
-        .refresh_database()
 }
 
 /// The page around the address book's pages, as small as Inertia lets it be.
@@ -128,15 +133,35 @@ impl User {
         use ContactAbility::{Create, Delete, Merge, Update, View};
         Self::may_do(&[View, Create, Update, Delete, Merge]).await
     }
+
+    /// An account that may do everything, whose rights are read from the database each time they are asked, as an
+    /// application with roles reads them.
+    pub async fn careful_admin() -> laravel::Result<Self> {
+        create!(User {
+            name: CAREFUL,
+            password: "secret",
+            abilities: "View,Create,Update,Delete,Merge"
+        })
+        .await
+    }
 }
 
+/// The name of the account of [`User::careful_admin`].
+const CAREFUL: &str = "Careful";
+
 impl ContactsUser for User {
-    fn may(&self, ability: ContactAbility) -> impl Future<Output = laravel::Result<bool>> + Send {
-        let granted = self
-            .abilities
-            .split(',')
-            .any(|granted| granted == format!("{ability:?}"));
-        std::future::ready(Ok(granted))
+    async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
+        let abilities = if self.name == CAREFUL {
+            let stored: Vec<(i64, String)> = db::table("users")
+                .select(["id", "abilities"])
+                .filter(col("id").eq(self.id))
+                .get()
+                .await?;
+            stored.into_iter().map(|(_, abilities)| abilities).collect()
+        } else {
+            self.abilities.clone()
+        };
+        Ok(abilities.split(',').any(|granted| granted == format!("{ability:?}")))
     }
 
     /// A customer's link for each contact that is one.
@@ -364,6 +389,11 @@ pub mod mcp {
 
     pub fn create_mcp() -> Application {
         with_mcp(configure())
+    }
+
+    /// The application with its tools on the database as it is; see [`on_the_database`](super::on_the_database).
+    pub fn mcp_on_the_database() -> Application {
+        with_mcp(super::on_the_database())
     }
 
     /// The application with its tools, keeping every contact and every two contacts apart.

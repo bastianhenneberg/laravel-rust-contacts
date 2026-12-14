@@ -218,7 +218,8 @@ pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::R
 
 /// Takes SQLite's lock for a change before anything else in the transaction reads, such as the application asking
 /// who may do it, when a caller opened the transaction around more than the change, as an MCP server does around a
-/// tool. A write that matches no row is enough: SQLite takes its lock for the statement, not for a row.
+/// tool. A write that matches no row is enough: SQLite takes its lock for the statement, not for a row. The suite
+/// can't see it go missing; `scripts/concurrency.sh` can.
 #[cfg(feature = "mcp")]
 pub(crate) async fn lock_database_on_sqlite() -> laravel::Result<()> {
     lock_on_sqlite(ContactId::new(0)).await

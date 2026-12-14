@@ -104,7 +104,7 @@ async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: App
     }
     // Arguments that would pass, or meet a changed contact, tell no more either: nothing of a contact without View.
     for (tool, arguments) in [
-        ("contacts_list", json!({ "q": "lovelace" })),
+        ("contacts_list", json!({ "search": "lovelace" })),
         ("contacts_show", json!({ "id": lovelace.id })),
         (
             "contacts_update",
@@ -203,6 +203,16 @@ async fn arguments_that_dont_pass_are_named_by_their_field(app: Application) -> 
             assert_eq!(errors[field][0], json!(message), "{tool}");
         }
     }
+    for (tool, arguments) in [
+        ("contacts_create", json!({ "kind": "robot", "name": "Engines" })),
+        (
+            "contacts_update",
+            json!({ "id": engines.id, "version": 1, "kind": "robot", "name": "Engines" }),
+        ),
+    ] {
+        let errors = invalid(&app, &admin, tool, arguments).await;
+        assert_eq!(errors["kind"], json!([KIND_UNKNOWN]), "{tool}");
+    }
     let without_id = invalid(&app, &admin, "contacts_update", json!({ "version": 1 })).await;
     assert!(without_id["id"][0].is_string(), "{without_id}");
     let without_version = invalid(
@@ -232,11 +242,18 @@ async fn a_viewer_lists_shows_and_pages_contacts(app: Application) -> laravel::R
         .await?;
     let viewer = token(&User::may_do(&[ContactAbility::View]).await?).await?;
 
-    let listed = done(&app, &viewer, "contacts_list", json!({ "q": "lovelace" })).await;
+    let listed = done(&app, &viewer, "contacts_list", json!({ "search": "lovelace" })).await;
     assert_eq!(listed["total"], json!(1));
     assert_eq!(listed["current_page"], json!(1));
     assert_eq!(listed["last_page"], json!(1));
     assert_eq!(listed["data"][0]["id"], json!(lovelace.id));
+    assert_eq!(listed["data"][0]["email"], json!("ada@example.com"));
+    assert_eq!(listed["data"][0]["organizations"], json!(["Analytical Engines Ltd"]));
+    assert_eq!(
+        listed["data"][0].get("version"),
+        None,
+        "the list holds what a list shows"
+    );
     assert_eq!(
         listed["data"][0]["links"][0]["href"]
             .as_str()

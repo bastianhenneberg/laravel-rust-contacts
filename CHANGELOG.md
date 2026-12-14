@@ -54,6 +54,8 @@ All notable changes to this crate are documented here. The format follows
   token, through `mcp::ContactsHolder`, what the routes ask, in the same order: the abilities before the arguments,
   the contact before the rest of them. A change on an older version or a refusal of the application answers as input
   that doesn't pass, under `version` or `from_version`, `id` or `from`. Their descriptions are in `MESSAGES`.
+  `contacts_list` finds by `search` and gives each contact as the list shows it. Two changes at the same time wait
+  for each other as on the routes; `scripts/concurrency.sh` checks it on PostgreSQL, MySQL, MariaDB and SQLite.
 - The `ui` feature: the address book's pages, rendered with Inertia from the same routes, which still answer JSON to a
   client that asks for it. The list with its search and a filter by kind, a contact with the names of its
   organizations or people and its possible duplicates, the forms to add and to change a contact, and the merge, which

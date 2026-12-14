@@ -18,13 +18,14 @@ use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn,
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::http::contacts::{Added, kind_asked, linked};
+use crate::http::contacts::{Added, kind_asked, kind_told, linked};
 use crate::http::merges::Merging;
 use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
 use crate::messages::{
     AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL, SHOW_TOOL,
     UNAFFILIATE_TOOL, UPDATE_TOOL,
 };
+use crate::shown;
 use crate::writing::lock_database_on_sqlite;
 use crate::{
     Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, MergeRefused, Seen, Stale,
@@ -57,7 +58,7 @@ pub trait ContactsHolder: McpHolder {
 ///
 /// | Tool | Ability | Does |
 /// |---|---|---|
-/// | `contacts_list` | `View` | lists contacts found by `q`, of `kind`, a `page` of [`PER_PAGE`] at a time |
+/// | `contacts_list` | `View` | lists contacts found by `search`, of `kind`, a `page` of [`PER_PAGE`] at a time |
 /// | `contacts_show` | `View` | shows the contact `id` with its links; a merged key shows the contact it went into |
 /// | `contacts_create` | `View` and `Create` | adds a contact and names its possible duplicates |
 /// | `contacts_update` | `View` and `Update` | changes the contact `id`, made on its `version` |
@@ -171,7 +172,7 @@ impl Action {
             Self::List => object(
                 [
                     (
-                        "q",
+                        "search",
                         json!({
                             "type": "string",
                             "description": "words to find in a name, an email address or a phone number",
@@ -236,14 +237,12 @@ impl Action {
         match self {
             Self::List => {
                 let listing: Listing = arguments(input).await?;
-                let mut searched = crate::search(listing.q.as_deref().unwrap_or_default());
+                let mut searched = crate::search(listing.search.as_deref().unwrap_or_default());
                 if let Some(kind) = kind_asked(listing.kind.as_deref())? {
                     searched = searched.kind(kind);
                 }
-                let found = searched.page(listing.page.unwrap_or(1)).paginate(PER_PAGE).await?;
-                let ids: Vec<ContactId> = found.items().iter().map(|contact| contact.id).collect();
-                let mut links = user.links(&ids).await?;
-                answer(&Listed::of(found.map(|contact| linked(contact, &mut links))))
+                let searched = searched.page(listing.page.unwrap_or(1));
+                answer(&Numbered::of(shown::listed(user, &searched, PER_PAGE).await?))
             }
             Self::Show => {
                 let contact = crate::find(key(input).await?).await?.or_abort(404)?;
@@ -251,14 +250,17 @@ impl Action {
                 answer(&linked(contact, &mut links))
             }
             Self::Create => {
-                let written: WrittenContact = arguments(input).await?;
+                let written: WrittenContact = arguments(input).await.map_err(kind_told)?;
                 answer(&Added::from(crate::create(written).await?))
             }
             Self::Update => {
                 let read = async {
                     let id = key(input.clone()).await?;
-                    let (version, written) =
-                        version_and_contact(arguments(input.clone()).await, arguments(input.clone()).await).await?;
+                    let (version, written) = version_and_contact(
+                        arguments(input.clone()).await,
+                        arguments(input.clone()).await.map_err(kind_told),
+                    )
+                    .await?;
                     Ok((id, version, written))
                 };
                 let (id, version, written) = found_first(read.await, &input, &["id"]).await?;
@@ -292,7 +294,7 @@ impl Action {
                     .page(paging.page.unwrap_or(1))
                     .paginate(PER_PAGE)
                     .await?;
-                answer(&Listed::of(people))
+                answer(&Numbered::of(people))
             }
             Self::Affiliate => {
                 let read = async {
@@ -426,14 +428,14 @@ fn told_as_input<T>(
 
 /// A page for a client: the numbers of the pages instead of links, which lead nowhere for it.
 #[derive(Serialize)]
-struct Listed<T> {
+struct Numbered<T> {
     data: Vec<T>,
     current_page: u64,
     last_page: u64,
     total: u64,
 }
 
-impl<T> Listed<T> {
+impl<T> Numbered<T> {
     fn of(found: Paginator<T>) -> Self {
         Self {
             current_page: found.current_page(),
@@ -447,7 +449,7 @@ impl<T> Listed<T> {
 /// What `contacts_list` reads.
 #[laravel::input]
 struct Listing {
-    q: Option<String>,
+    search: Option<String>,
     kind: Option<String>,
     #[validate(min_value(1))]
     page: Option<u64>,

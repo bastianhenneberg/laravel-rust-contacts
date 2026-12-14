@@ -7,7 +7,7 @@ use laravel_rust_contacts::{
     search, unaffiliate, update,
 };
 
-use crate::common::{self, User, ada, added, email, organization, person, recording};
+use crate::common::{self, User, ada, added, email, organization, person, phone, recording};
 
 #[laravel::test(app = common::create_app)]
 async fn many_contacts_take_one_query_per_table(_app: Application) -> laravel::Result<()> {
@@ -181,7 +181,13 @@ async fn statements_of(app: &Application, user: &User, path: &str) -> Vec<(Drive
 /// `count` people of the organization `Engines`, each a customer with two email addresses, two phone numbers and an
 /// address.
 async fn customers_at_engines(count: u64) -> laravel::Result<ContactId> {
-    let engines = added(organization("Engines")).await?;
+    // With an email address and a phone number, which the contact's page looks for in other contacts.
+    let engines = added(WrittenContact {
+        emails: vec![email("office@engines.example")],
+        phones: vec![phone("+44 20 7946 0000")],
+        ..organization("Engines")
+    })
+    .await?;
     for index in 0..count {
         let someone = added(WrittenContact {
             emails: vec![
@@ -272,8 +278,9 @@ async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::
     .await;
 
     assert_eq!(list.len(), LIST_STATEMENTS, "{list:#?}");
-    // The contact, its five lists, how many people it has, the names of its people, and the application's links.
-    assert_eq!(shown.len(), 9, "{shown:#?}");
+    // The contact, its five lists, how many people it has, the names of its people, the contacts that may be the same
+    // one by its email address and by its phone number, and the application's links.
+    assert_eq!(shown.len(), 11, "{shown:#?}");
     // The contact and its five lists, and how many people it has.
     assert_eq!(edited.len(), 7, "{edited:#?}");
     // The contact that stays as on the form, and the candidates as on the list.

@@ -192,7 +192,7 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 
 | Tool | Ability | Arguments | Answer |
 |---|---|---|---|
-| `contacts_list` | `View` | `q`, `kind`, `page` | `data`, each contact with its `links`, and `current_page`, `last_page`, `total` |
+| `contacts_list` | `View` | `search`, `kind`, `page` | `data`, each contact as the list shows it with its `links`, and `current_page`, `last_page`, `total` |
 | `contacts_show` | `View` | `id` | the contact with its `links`; a merged key shows the contact it went into |
 | `contacts_create` | `View`, `Create` | a `WrittenContact` | `contact` and `possible_duplicates` |
 | `contacts_update` | `View`, `Update` | `id`, `version` and a `WrittenContact` | the changed contact |
@@ -203,14 +203,14 @@ tools.extend(laravel_rust_contacts::mcp::tools::<User>(Area::Contacts));
 | `contacts_unaffiliate` | `View`, `Update` | `id` (the organization), `person` | `removed` |
 
 Every tool answers in the order the routes do: it is gone while the address book is switched off; then "you may not do
-that" to someone who may not, before it reads its arguments; then "not found" for an `id`, `from` or `person` without
-a contact; and only then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of a merged contact.
-MCP has no answer like `409`: a change made on an older version answers as input that doesn't pass, with the message
-`contacts_contact_changed` under `version` (or `from_version`), and a refusal of the application with its reason under
-`id` (or `from`); the client reads the contact as it is now with `contacts_show`. Tokens that only read see the three
-tools that read. The tools' descriptions are in `MESSAGES`, under the tool's name and `_tool`, such as
-`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language. Keep `:per_page` in a
-translation: the tool puts in how many entries a page holds.
+that" to someone who may not, before it reads its arguments; then "not found" for an `id`, `from` or `person` without a
+contact; and only then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of
+a merged contact. MCP has no answer like `409`: a change made on an older version answers as input that doesn't pass,
+with the message `contacts_contact_changed` under `version` (or `from_version`), and a refusal of the application with
+its reason under `id` (or `from`); the client reads the contact as it is now with `contacts_show`. Tokens that only read
+see the three tools that read. The tools' descriptions are in `MESSAGES`, under the tool's name and `_tool`, such as
+`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language. Keep `:per_page` in a translation:
+the tool puts in how many entries a page holds.
 
 ### Personal data in the MCP log
 
@@ -306,6 +306,9 @@ off. Off, every route answers `404` and the tools are gone; the contacts stay, a
 `cargo deny check`. `scripts/rust-like-ci.sh` runs CI's Rust, Core alone and database jobs in Docker with the Rust CI
 pins. The pages: `npm ci`, then `npm test`, `npm run types:check` and `npm run check`; after a change of a page's
 props, `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` writes `resources/js/wayfinder` anew.
+After a change to how a change locks its contacts, `scripts/concurrency.sh` makes two MCP changes at the same time on
+PostgreSQL, MySQL, MariaDB and SQLite of its own, which the suite can't: it fails when one of them fails instead of
+waiting for the other, as one does on SQLite without the lock a tool takes first.
 
 ## License
 

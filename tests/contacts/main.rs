@@ -4,6 +4,8 @@ mod affiliating;
 mod commands;
 mod common;
 #[cfg(feature = "mcp")]
+mod concurrency;
+#[cfg(feature = "mcp")]
 mod mcp;
 mod merging;
 #[cfg(feature = "ui")]

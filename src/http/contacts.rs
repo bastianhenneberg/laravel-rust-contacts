@@ -230,25 +230,28 @@ pub(crate) async fn edit<U: ContactsUser>(Params(id): Params<ContactId>) -> lara
     Ok(pages::edit_page::<U>(contact).await?.into_response())
 }
 
-/// The contact the body writes. A kind that is none hears what the list's `kind` says, not the framework's words for
-/// a value that is no variant.
+/// The contact the body writes; see [`kind_told`].
 fn written_contact(request: &Request) -> laravel::Result<WrittenContact> {
-    request.parse().map_err(|error: laravel::Error| {
-        let Some(input) = error.downcast_ref::<InvalidInput>() else {
-            return error;
-        };
-        let mut own = InvalidInput::new();
-        for (field, messages) in input.errors() {
-            if field == "kind" {
-                own.add("kind", ParseError::Kind.message());
-            } else {
-                for message in messages {
-                    own.add(field.clone(), message.clone());
-                }
+    request.parse().map_err(kind_told)
+}
+
+/// The messages of a written contact that doesn't pass, where a kind that is none hears what the list's `kind` says,
+/// not the framework's words for a value that is no variant.
+pub(crate) fn kind_told(error: laravel::Error) -> laravel::Error {
+    let Some(input) = error.downcast_ref::<InvalidInput>() else {
+        return error;
+    };
+    let mut own = InvalidInput::new();
+    for (field, messages) in input.errors() {
+        if field == "kind" {
+            own.add("kind", ParseError::Kind.message());
+        } else {
+            for message in messages {
+                own.add(field.clone(), message.clone());
             }
         }
-        own.into()
-    })
+    }
+    own.into()
 }
 
 /// The contacts' pages.
