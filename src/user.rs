@@ -98,6 +98,7 @@ pub trait ContactsUser: Authenticatable {
 /// assert_eq!((customer.label.as_str(), customer.href.as_str()), ("Customer K-10023", "/customers/23"));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsLink"))]
 #[non_exhaustive]
 pub struct ContactLink {
     /// The words shown, in the reader's language.

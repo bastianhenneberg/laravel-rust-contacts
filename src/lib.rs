@@ -50,6 +50,7 @@ mod http;
 mod kind;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+mod menu;
 mod merging;
 mod messages;
 mod personal;
@@ -57,7 +58,10 @@ mod phone;
 mod provider;
 mod reading;
 mod settings;
+mod shown;
 mod switch;
+#[cfg(feature = "ui")]
+mod ui;
 mod user;
 mod writing;
 mod written;
@@ -78,6 +82,7 @@ pub use events::{
 };
 pub use http::PER_PAGE;
 pub use kind::ContactKind;
+pub use menu::{MenuItem, menu};
 pub use merging::merge;
 pub use messages::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN,
@@ -91,28 +96,38 @@ pub use phone::PhoneNumber;
 pub use provider::ContactsServiceProvider;
 pub use reading::{PEOPLE_LOADED, PeopleAt, Search, find, find_many, people_at, resolve, search, with_email};
 pub use switch::address_book;
+#[cfg(feature = "ui")]
+pub use ui::assert_ui_current;
 pub use user::{ContactAbility, ContactLink, ContactsMessage, ContactsUser};
 pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
 pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 
-/// The address book's routes, answered as JSON.
+/// The address book's routes, answered as JSON, and with the `ui` feature as pages to a browser.
 ///
 /// Mount them among the application's web routes, under the prefix it chooses; they answer under `/contacts`:
 ///
-/// Every route needs [`View`](ContactAbility::View), and a route that changes something its own ability as well:
-/// each answers with contacts.
+/// Every route needs [`View`](ContactAbility::View), and a route that changes something, or shows its form, its own
+/// ability as well: each answers with contacts.
 ///
-/// | Method | Path | Ability | Answer |
-/// |---|---|---|---|
-/// | `GET` | `/contacts` | `View` | a page of contacts found by `q`, of `kind` (`individual` or `org`, else `422`), each with its links |
-/// | `POST` | `/contacts` | `View` and `Create` | `201` with the contact and its possible duplicates |
-/// | `GET` | `/contacts/{contact}` | `View` | the contact with its links; a merged key shows the contact it went into |
-/// | `PUT` | `/contacts/{contact}` | `View` and `Update` | the changed contact |
-/// | `DELETE` | `/contacts/{contact}` | `View` and `Delete` | `204` |
-/// | `POST` | `/contacts/{contact}/merges` | `View` and `Merge` | the contact after `from` went into it |
-/// | `GET` | `/contacts/{contact}/people` | `View` | a page of an organization's people |
-/// | `PUT` | `/contacts/{contact}/people/{person}` | `View` and `Update` | the person's place at the organization |
-/// | `DELETE` | `/contacts/{contact}/people/{person}` | `View` and `Update` | `204` |
+/// | Method | Path | Ability | With `ui` | As JSON |
+/// |---|---|---|---|---|
+/// | `GET` | `/contacts` | `View` | the list | a page of contacts found by `search`, of `kind` (`individual` or `org`, else `422`), each as a list shows it, with its links |
+/// | `GET` | `/contacts/create` | `View` and `Create` | the form for a new contact | — |
+/// | `POST` | `/contacts` | `View` and `Create` | to the contact's page | `201` with the contact and its possible duplicates |
+/// | `GET` | `/contacts/{contact}` | `View` | the contact's page | the contact with its links; a merged key shows the contact it went into |
+/// | `GET` | `/contacts/{contact}/edit` | `View` and `Update` | the form for the contact | — |
+/// | `PUT` | `/contacts/{contact}` | `View` and `Update` | to the contact's page | the changed contact |
+/// | `DELETE` | `/contacts/{contact}` | `View` and `Delete` | to the list | `204` |
+/// | `GET` | `/contacts/{contact}/merges/create` | `View` and `Merge` | finding the contact to merge, by `search`, and both side by side with `from` | — |
+/// | `POST` | `/contacts/{contact}/merges` | `View` and `Merge` | to the merged contact's page | the contact after `from` went into it |
+/// | `GET` | `/contacts/{contact}/people` | `View` | — | a page of an organization's people |
+/// | `PUT` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | the person's place at the organization |
+/// | `DELETE` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | `204` |
+///
+/// With `ui`, a browser that changed something gets `flash.toast` on the page it goes to:
+/// `{ "type": "success", "message": … }`, the message a key of `toasts.ts`, such as `contacts.toasts.saved`. A change
+/// made on an old version comes back to its form with the conflict under `errors.version`, and one the application
+/// refused stays on its page with `{ "type": "error", "message": "contacts.toasts.refused", "replace": { "reason": … } }`.
 ///
 /// A change of a contact names the `version` it was made on, and a merge the `from_version` of the contact that goes;
 /// when either changed since, the route answers `409` with `message` and the contact as it is now under `current`.
@@ -139,14 +154,26 @@ pub fn routes<U: ContactsUser>(route: &mut Router) {
         .middleware(Allows::<U>::to(View))
         .group(|route| {
             route.get("", contacts::index::<U>);
-            route.post("", contacts::store).middleware(Allows::<U>::to(Create));
+            #[cfg(feature = "ui")]
+            route
+                .get("/create", contacts::create::<U>)
+                .middleware(Allows::<U>::to(Create));
+            route.post("", contacts::store::<U>).middleware(Allows::<U>::to(Create));
             route.get("/{contact}", contacts::show::<U>);
+            #[cfg(feature = "ui")]
+            route
+                .get("/{contact}/edit", contacts::edit::<U>)
+                .middleware(Allows::<U>::to(Update));
             route
                 .put("/{contact}", contacts::update::<U>)
                 .middleware(Allows::<U>::to(Update));
             route
                 .delete("/{contact}", contacts::destroy::<U>)
                 .middleware(Allows::<U>::to(Delete));
+            #[cfg(feature = "ui")]
+            route
+                .get("/{contact}/merges/create", merges::create::<U>)
+                .middleware(Allows::<U>::to(Merge));
             route
                 .post("/{contact}/merges", merges::store::<U>)
                 .middleware(Allows::<U>::to(Merge));

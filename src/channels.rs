@@ -9,6 +9,7 @@ use crate::{ContactId, CountryCode, EmailAddress, PersonalText, PhoneNumber};
 /// What an email address is for, as vCard's `TYPE` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsEmailKind"))]
 #[non_exhaustive]
 pub enum EmailKind {
     /// At work.
@@ -22,6 +23,7 @@ pub enum EmailKind {
 /// What a phone number is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsPhoneKind"))]
 #[non_exhaustive]
 pub enum PhoneKind {
     /// At work.
@@ -39,6 +41,7 @@ pub enum PhoneKind {
 /// What a postal address is for. The first address of a kind is the one used for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsAddressKind"))]
 #[non_exhaustive]
 pub enum AddressKind {
     /// Where the contact lives or has its seat.

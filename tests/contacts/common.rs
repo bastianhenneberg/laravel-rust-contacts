@@ -29,6 +29,13 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_providers(|providers| {
             providers.add(ContactsServiceProvider::new());
+            // Only the page types, as an application generates them: the routes' functions are the application's to
+            // write, under the prefix it mounts the routes at.
+            #[cfg(feature = "ui")]
+            providers.add(
+                laravel_rust_wayfinder::WayfinderServiceProvider::new()
+                    .except([env!("CARGO_CRATE_NAME"), "laravel_rust_contacts"]),
+            );
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -36,8 +43,31 @@ pub fn configure() -> ApplicationBuilder {
                 route.prefix("/crm").group(laravel_rust_contacts::routes::<User>);
             });
         })
+        .with_middleware(|middleware, _| {
+            #[cfg(feature = "ui")]
+            middleware.web(|web| {
+                web.append(laravel::inertia::middleware(Pages));
+            });
+            #[cfg(not(feature = "ui"))]
+            let _ = middleware;
+        })
         .with_envs([("SESSION_DRIVER", "memory")])
         .refresh_database()
+}
+
+/// The page around the address book's pages, as small as Inertia lets it be.
+#[cfg(feature = "ui")]
+pub struct Pages;
+
+#[cfg(feature = "ui")]
+impl laravel::inertia::Middleware for Pages {
+    fn root_view(&self, page: &laravel::inertia::RootPage<'_>) -> laravel::Result<laravel::view::Html> {
+        Ok(laravel::view::Html::raw(format!(
+            "<html><head>{}</head><body>{}</body></html>",
+            page.head(),
+            page.body()
+        )))
+    }
 }
 
 #[laravel::auth::page(login)]

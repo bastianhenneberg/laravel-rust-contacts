@@ -1,0 +1,232 @@
+import { Link, useForm, usePage } from '@inertiajs/react';
+import { type ReactNode, useState } from 'react';
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { type ContactsAddress, type PageProps } from '@/wayfinder/pages';
+
+import { ConfirmDialog, countryName, PageHeader, Section, StaleNotice } from '../../../vendor/contacts/frame';
+import { useTranslation } from '../../../vendor/contacts/i18n';
+
+export default function Show({
+    contact,
+    links,
+    possible_duplicates,
+    edit,
+    destroy,
+    merge,
+    index,
+}: PageProps<'vendor/contacts/Show'>) {
+    const { t, locale } = useTranslation();
+    const page = usePage<{ errors?: Record<string, string> }>();
+    const errors = page.props.errors ?? {};
+    const isPerson = contact.kind === 'individual';
+
+    return (
+        <div className="grid gap-8">
+            <PageHeader
+                title={contact.display_name}
+                description={
+                    <span className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{t(`contacts.kinds.${contact.kind}`)}</Badge>
+                        <Link href={index} className="underline-offset-4 hover:underline">
+                            {t('contacts.show.back')}
+                        </Link>
+                    </span>
+                }
+                actions={
+                    <>
+                        {edit && (
+                            <Button asChild>
+                                <Link href={edit}>{t('contacts.show.edit')}</Link>
+                            </Button>
+                        )}
+                        {merge && (
+                            <Button variant="outline" asChild>
+                                <Link href={merge}>{t('contacts.show.merge')}</Link>
+                            </Button>
+                        )}
+                        {destroy && (
+                            <DeleteButton action={destroy} name={contact.display_name} version={contact.version} />
+                        )}
+                    </>
+                }
+            />
+
+            <StaleNotice message={errors.version} reload={page.url} />
+
+            {possible_duplicates.length > 0 && (
+                <Alert>
+                    <AlertTitle>{t('contacts.duplicates.title')}</AlertTitle>
+                    <AlertDescription>
+                        <p>{t('contacts.duplicates.description')}</p>
+                        <ul className="mt-2 grid gap-1">
+                            {possible_duplicates.map((duplicate) => (
+                                <li key={`${duplicate.id}-${duplicate.shares}`} className="flex flex-wrap gap-x-3">
+                                    <Link href={duplicate.href} className="font-medium underline underline-offset-4">
+                                        <bdi>{duplicate.display_name}</bdi>
+                                    </Link>
+                                    <span>{t('contacts.duplicates.shares', { value: duplicate.shares })}</span>
+                                    {duplicate.merge && (
+                                        <Link href={duplicate.merge} className="underline underline-offset-4">
+                                            {t('contacts.duplicates.merge')}
+                                        </Link>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </AlertDescription>
+                </Alert>
+            )}
+
+            {links.length > 0 && (
+                <Section title={t('contacts.show.links')}>
+                    <div className="flex flex-wrap gap-2">
+                        {links.map((link) => (
+                            <Badge key={link.href} variant="secondary" asChild>
+                                <Link href={link.href}>{link.label}</Link>
+                            </Badge>
+                        ))}
+                    </div>
+                </Section>
+            )}
+
+            <div className="grid gap-8 md:grid-cols-2">
+                <Section title={t('contacts.show.emails')}>
+                    <List
+                        items={contact.emails.map((email) => ({
+                            key: email.address,
+                            kind: t(`contacts.email_kinds.${email.kind}`),
+                            value: (
+                                <a
+                                    href={`mailto:${email.address}`}
+                                    className="wrap-anywhere underline-offset-4 hover:underline"
+                                    aria-label={t('contacts.show.write', { address: email.address })}
+                                >
+                                    {email.address}
+                                </a>
+                            ),
+                        }))}
+                    />
+                </Section>
+                <Section title={t('contacts.show.phones')}>
+                    <List
+                        items={contact.phones.map((phone) => ({
+                            key: phone.uri,
+                            kind: t(`contacts.phone_kinds.${phone.kind}`),
+                            value: (
+                                <a
+                                    href={phone.uri}
+                                    className="whitespace-nowrap underline-offset-4 hover:underline"
+                                    aria-label={t('contacts.show.call', { number: phone.display })}
+                                >
+                                    {phone.display}
+                                </a>
+                            ),
+                        }))}
+                    />
+                </Section>
+                <Section title={t('contacts.show.addresses')}>
+                    <List
+                        items={contact.addresses.map((address, at) => ({
+                            key: String(at),
+                            kind: address.label ?? t(`contacts.address_kinds.${address.kind}`),
+                            value: <PostalAddress address={address} country={countryName(locale, address.country)} />,
+                        }))}
+                    />
+                </Section>
+                <Section title={isPerson ? t('contacts.show.organizations') : t('contacts.show.people')}>
+                    <List
+                        items={contact.affiliations.map((place) => ({
+                            key: String(place.id),
+                            kind: place.function ?? '',
+                            value: (
+                                <Link href={place.href} className="underline-offset-4 hover:underline">
+                                    <bdi>{place.display_name}</bdi>
+                                </Link>
+                            ),
+                        }))}
+                    />
+                    {contact.affiliation_count > contact.affiliations.length && (
+                        <p className="text-sm text-muted-foreground">
+                            {t('contacts.show.more_people', {
+                                shown: contact.affiliations.length,
+                                count: contact.affiliation_count,
+                            })}
+                        </p>
+                    )}
+                </Section>
+            </div>
+
+            {contact.note && (
+                <Section title={t('contacts.show.note')}>
+                    <p className="text-sm whitespace-pre-line wrap-anywhere">{contact.note}</p>
+                </Section>
+            )}
+        </div>
+    );
+}
+
+/** Entries of a contact, each with what it is for. */
+function List({ items }: { items: { key: string; kind: string; value: ReactNode }[] }) {
+    const { t } = useTranslation();
+
+    if (items.length === 0) {
+        return <p className="text-sm text-muted-foreground">{t('contacts.none')}</p>;
+    }
+
+    return (
+        <dl className="grid gap-3 rounded-lg border bg-card p-4 text-card-foreground sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6">
+            {items.map((item) => (
+                <div key={item.key} className="contents">
+                    <dt className="text-sm text-muted-foreground">{item.kind}</dt>
+                    <dd className="text-sm">{item.value}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+function PostalAddress({ address, country }: { address: ContactsAddress; country: string }) {
+    const lines = [
+        address.street,
+        address.extended,
+        [address.postal_code, address.locality].filter(Boolean).join(' '),
+        address.region,
+        country,
+    ].filter(Boolean);
+
+    return (
+        <address className="not-italic">
+            {lines.map((line, at) => (
+                <span key={at} className="block">
+                    {line}
+                </span>
+            ))}
+        </address>
+    );
+}
+
+function DeleteButton({ action, name, version }: { action: string; name: string; version: number }) {
+    const { t } = useTranslation();
+    const [open, setOpen] = useState(false);
+    const form = useForm({ version });
+
+    return (
+        <>
+            <Button variant="destructive" onClick={() => setOpen(true)}>
+                {t('contacts.show.delete')}
+            </Button>
+            <ConfirmDialog
+                open={open}
+                title={t('contacts.delete.title', { name })}
+                description={t('contacts.delete.description')}
+                confirm={t('contacts.delete.confirm')}
+                processing={form.processing}
+                onCancel={() => setOpen(false)}
+                onConfirm={() => form.delete(action, { onFinish: () => setOpen(false) })}
+            />
+        </>
+    );
+}

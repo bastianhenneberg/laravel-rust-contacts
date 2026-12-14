@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs the steps of CI's Rust and database jobs with the Rust they use, .github/rust-version, in the official rust
-# image, against a Postgres 18, a MySQL 8.4 and a MariaDB 11.8 of its own as CI's services, and SQLite. The local
-# toolchain may be another one, and a newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.101.0`
-# tries another version, as before raising .github/rust-version. Run it on a clean checkout: `cargo package` refuses
-# uncommitted changes.
+# Runs the steps of CI's Rust, Core alone and database jobs with the Rust they use, .github/rust-version, in the
+# official rust image, against a Postgres 18, a MySQL 8.4 and a MariaDB 11.8 of its own as CI's services, and
+# SQLite. The local toolchain may be another one, and a newer clippy finds what an older one doesn't.
+# `scripts/rust-like-ci.sh 1.101.0` tries another version, as before raising .github/rust-version. Run it on a clean
+# checkout: `cargo package` refuses uncommitted changes.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-contacts-ci/<version>, owned by you; delete the folder to
 # free the space. The databases and their network are removed at the end.
@@ -49,6 +49,8 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
         step scripts/check-spelling.sh
         step cargo clippy --all-targets --all-features --locked -- -D warnings
         step cargo test --all-features --locked
+        step cargo clippy --all-targets --locked -- -D warnings
+        step cargo test --locked
         DATABASE_URL=mysql://root:root@mysql:3306/laravel step cargo test --all-features --locked
         DATABASE_URL=mysql://root:root@mariadb:3306/laravel step cargo test --all-features --locked
         # laravel-rust swaps the test copies of an SQLite database unreliably in parallel.

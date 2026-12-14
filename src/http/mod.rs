@@ -92,6 +92,90 @@ fn together(first: laravel::Error, second: Option<&laravel::Error>) -> laravel::
     both.into()
 }
 
+/// What the pages say after a change, by the key of its wording in `toasts.ts`.
+#[cfg(feature = "ui")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Toast {
+    Created,
+    Saved,
+    Deleted,
+    Merged,
+}
+
+/// A toast as the pages get it under `flash.toast`, as the application's other toasts.
+#[cfg(feature = "ui")]
+#[derive(Serialize)]
+struct Flashed {
+    r#type: &'static str,
+    message: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replace: Option<Refusal>,
+}
+
+/// The application's reason for keeping a contact, filled into the toast's text.
+#[cfg(feature = "ui")]
+#[derive(Serialize)]
+struct Refusal {
+    reason: String,
+}
+
+#[cfg(feature = "ui")]
+impl Toast {
+    /// Shows the toast on the page the browser goes to next.
+    pub(crate) fn flash(self) -> laravel::Result<()> {
+        let message = match self {
+            Self::Created => "contacts.toasts.created",
+            Self::Saved => "contacts.toasts.saved",
+            Self::Deleted => "contacts.toasts.deleted",
+            Self::Merged => "contacts.toasts.merged",
+        };
+        laravel::inertia::flash(
+            "toast",
+            Flashed {
+                r#type: "success",
+                message,
+                replace: None,
+            },
+        )
+    }
+}
+
+/// `answer` for a browser: a change made on an old version comes back to the form as an error under `version`, in
+/// `user`'s language, and a change the application refused as an error toast with its reason; the browser stays on
+/// the page it came from.
+#[cfg(feature = "ui")]
+pub(crate) fn in_the_browser<U: ContactsUser>(
+    user: &U,
+    answer: laravel::Result<Response>,
+) -> laravel::Result<Response> {
+    use crate::{DeletionRefused, MergeRefused};
+
+    let Err(error) = answer else {
+        return answer;
+    };
+    if error.downcast_ref::<Stale>().is_some() {
+        let mut errors = InvalidInput::new();
+        errors.add("version", user.translate(ContactsMessage::of(CONTACT_CHANGED)));
+        return Err(errors.into());
+    }
+    let reason = if let Some(refused) = error.downcast_ref::<DeletionRefused>() {
+        refused.reason.clone()
+    } else if let Some(refused) = error.downcast_ref::<MergeRefused>() {
+        refused.reason.clone()
+    } else {
+        return Err(error);
+    };
+    laravel::inertia::flash(
+        "toast",
+        Flashed {
+            r#type: "error",
+            message: "contacts.toasts.refused",
+            replace: Some(Refusal { reason }),
+        },
+    )?;
+    Ok(Redirect::back().into_response())
+}
+
 /// The answer to a change made on an old version: `409` with the contact as it is now.
 #[derive(Serialize)]
 struct Conflict<'a> {

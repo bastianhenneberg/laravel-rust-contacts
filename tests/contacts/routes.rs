@@ -42,7 +42,8 @@ fn nameless() -> Value {
 /// and `person`.
 fn every_route(contact: ContactId, person: ContactId) -> Vec<(&'static str, String, ContactAbility, Option<Value>)> {
     use ContactAbility::{Create, Delete, Merge, Update, View};
-    vec![
+    #[cfg_attr(not(feature = "ui"), expect(unused_mut, reason = "the pages add their routes"))]
+    let mut routes = vec![
         ("GET", "/crm/contacts?kind=nobody".to_owned(), View, None),
         ("POST", "/crm/contacts".to_owned(), Create, Some(nameless())),
         ("GET", format!("/crm/contacts/{contact}"), View, None),
@@ -72,7 +73,15 @@ fn every_route(contact: ContactId, person: ContactId) -> Vec<(&'static str, Stri
             Update,
             None,
         ),
-    ]
+    ];
+    // The pages' forms.
+    #[cfg(feature = "ui")]
+    routes.extend([
+        ("GET", "/crm/contacts/create".to_owned(), Create, None),
+        ("GET", format!("/crm/contacts/{contact}/edit"), Update, None),
+        ("GET", format!("/crm/contacts/{contact}/merges/create"), Merge, None),
+    ]);
+    routes
 }
 
 #[laravel::test(app = common::create_app)]
@@ -204,10 +213,13 @@ async fn the_contacts_are_listed_and_searched_with_their_links(app: Application)
         page["data"][2]["links"],
         json!([{ "label": format!("Customer {customer}"), "href": format!("/customers/{customer}") }])
     );
-    assert_eq!(page["data"][2]["emails"][0]["address"], json!("ada@example.com"));
-    assert_eq!(page["data"][2]["version"], json!(1));
+    // Only what a list shows: the first email address and phone number, and the organizations by name.
+    assert_eq!(page["data"][2]["email"], json!("ada@example.com"));
+    assert_eq!(page["data"][2]["phone"]["display"], json!("+49 40 123456"));
+    assert!(page["data"][2].get("emails").is_none());
+    assert!(page["data"][2].get("version").is_none());
 
-    let found = send(&app, "GET", "/crm/contacts?q=040%20123456", Some(&user), None).await;
+    let found = send(&app, "GET", "/crm/contacts?search=040%20123456", Some(&user), None).await;
     found.assert_ok();
     assert_eq!(found.json()["data"][0]["id"], json!(lovelace.id));
     assert_eq!(found.json()["total"], json!(1));
@@ -235,10 +247,10 @@ async fn the_list_pages_in_a_fixed_order(app: Application) -> laravel::Result<()
         added(person("Sam", "Smith")).await?;
     }
 
-    let first = send(&app, "GET", "/crm/contacts?q=smith", Some(&user), None)
+    let first = send(&app, "GET", "/crm/contacts?search=smith", Some(&user), None)
         .await
         .json();
-    let second = send(&app, "GET", "/crm/contacts?q=smith&page=2", Some(&user), None)
+    let second = send(&app, "GET", "/crm/contacts?search=smith&page=2", Some(&user), None)
         .await
         .json();
 
@@ -256,7 +268,7 @@ async fn the_list_pages_in_a_fixed_order(app: Application) -> laravel::Result<()
     let mut sorted = all.clone();
     sorted.sort_unstable();
     assert_eq!(all, sorted, "among equal names, in the order they were added");
-    assert!(first["next_page_url"].as_str().unwrap().contains("q=smith"));
+    assert!(first["next_page_url"].as_str().unwrap().contains("search=smith"));
     Ok(())
 }
 

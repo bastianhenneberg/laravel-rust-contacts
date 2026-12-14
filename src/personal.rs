@@ -18,6 +18,7 @@ use serde::{Serialize, Serializer};
 /// assert_eq!(format!("{name:?}"), "PersonalText(\"A…\")");
 /// ```
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsText"))]
 pub struct PersonalText(String);
 
 impl PersonalText {

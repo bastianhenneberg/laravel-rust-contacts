@@ -197,8 +197,24 @@ impl Search {
     ///
     /// The database's error.
     pub async fn paginate(&self, per_page: u64) -> laravel::Result<Paginator<Contact>> {
+        self.found(with_lists()).await?.paginate(per_page).page(self.page).await
+    }
+
+    /// One page of the contacts found as a list shows them: each with only its first email address and phone number
+    /// and its places at organizations, in three queries beside the page's own two.
+    pub(crate) async fn listed(&self, per_page: u64) -> laravel::Result<Paginator<Contact>> {
+        let listed = Contact::query().with((
+            Contact::emails.query(|emails| emails.filter(ContactEmail::position.eq(0))),
+            Contact::phones.query(|phones| phones.filter(ContactPhone::position.eq(0))),
+            Contact::organizations.query(|places| places.order_by(Affiliation::id)),
+        ));
+        self.found(listed).await?.paginate(per_page).page(self.page).await
+    }
+
+    /// `query` narrowed down to the contacts found, in the order of their names.
+    async fn found(&self, query: Builder<Contact>) -> laravel::Result<Builder<Contact>> {
         let settings = laravel::resolve::<Settings>().await?;
-        let mut query = with_lists().when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
+        let mut query = query.when_some(self.kind, |query, kind| query.filter(Contact::kind.eq(kind)));
         for word in &self.words {
             let mut found = contains(word);
             for number in searched_numbers(word, settings.default_country)
@@ -209,7 +225,7 @@ impl Search {
             }
             query = query.filter(found);
         }
-        in_name_order(query).paginate(per_page).page(self.page).await
+        Ok(in_name_order(query))
     }
 }
 

@@ -107,7 +107,7 @@ fn refused(message: &str) -> laravel::Error {
 }
 
 /// The contact `into` with the gaps filled from `from` and the lists of both.
-fn merged(from: &Contact, into: &Contact) -> Checked {
+pub(crate) fn merged(from: &Contact, into: &Contact) -> Checked {
     let either = |kept: &Option<PersonalText>, other: &Option<PersonalText>| {
         kept.as_ref().or(other.as_ref()).map(ToString::to_string)
     };

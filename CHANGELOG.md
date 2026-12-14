@@ -37,7 +37,8 @@ All notable changes to this crate are documented here. The format follows
   (`409`), before anything is written; `ContactsMerged` tells it afterwards. The table `contact_merges` keeps the keys
   of merged contacts: `find`, `find_many` and the new `resolve` follow them.
 - `routes::<User>`: the address book as JSON under `/contacts`, to list and search, show, add, change, delete and
-  merge contacts and to place people at organizations, 25 to a page in a fixed order. Each route asks the application's
+  merge contacts and to place people at organizations, 25 to a page in a fixed order; the list finds by `search` and
+  gives each contact as a list shows it, with its first email address and phone number and its organizations by name. Each route asks the application's
   `ContactsUser` whether the user `may` `View`, and a route that changes something whether they may do its own
   `ContactAbility` as well, before it reads the contact or the input (`403`), then
   answers `404` for a contact that isn't there and only then `422`; a change on an older version answers `409` with
@@ -53,3 +54,13 @@ All notable changes to this crate are documented here. The format follows
   token, through `mcp::ContactsHolder`, what the routes ask, in the same order: the abilities before the arguments,
   the contact before the rest of them. A change on an older version or a refusal of the application answers as input
   that doesn't pass, under `version` or `from_version`, `id` or `from`. Their descriptions are in `MESSAGES`.
+- The `ui` feature: the address book's pages, rendered with Inertia from the same routes, which still answer JSON to a
+  client that asks for it. The list with its search and a filter by kind, a contact with the names of its
+  organizations or people and its possible duplicates, the forms to add and to change a contact, and the merge, which
+  shows both contacts and what they become before anything is merged; `GET /contacts/create`,
+  `GET /contacts/{contact}/edit` and `GET /contacts/{contact}/merges/create` show the forms. A change in the browser
+  leads to the page it concerns with a toast, comes back to its form with the conflict when it was made on an older
+  version, and stays with the reason when the application refuses it. `laravel contacts:ui` writes the pages into the
+  application and `assert_ui_current` checks them; their wording comes in German and English, their props as types for
+  `laravel wayfinder:generate`. `menu::<User>()` gives the entry for the application's navigation.
+- The `typescript` feature: `ts_rs::TS` for the types the pages show, `PersonalText` among them.

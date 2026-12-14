@@ -21,6 +21,7 @@ use crate::ParseError;
 /// # Ok::<(), laravel_rust_contacts::ParseError>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsKind"))]
 #[non_exhaustive]
 pub enum ContactKind {
     /// A person, with a given and a family name.

@@ -199,9 +199,10 @@ async fn customers_at_engines(count: u64) -> laravel::Result<ContactId> {
     Ok(engines.id)
 }
 
-/// How many contacts there are, the page of them, their five lists, how many people each organization has, and the
-/// application's links: as many for a full page as for a short one. The tests' account is signed in without a query.
-const LIST_STATEMENTS: usize = 9;
+/// How many contacts there are, the page of them, the first email address and phone number of each, their
+/// organizations and the names of those, and the application's links: as many for a full page as for a short one.
+/// The tests' account is signed in without a query.
+const LIST_STATEMENTS: usize = 7;
 
 #[laravel::test(app = common::create_app)]
 async fn the_list_takes_as_many_queries_for_a_full_page_as_for_one_contact(app: Application) -> laravel::Result<()> {

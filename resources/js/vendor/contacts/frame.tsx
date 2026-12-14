@@ -1,0 +1,165 @@
+import { Head, router } from '@inertiajs/react';
+import { type FormEvent, type ReactNode, useId } from 'react';
+
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { FieldDescription, FieldGroup } from '@/components/ui/field';
+
+import { useTranslation } from './i18n';
+
+// The frame of the address book's pages: a header across the full width, form sections with their title and
+// explanation on the left and the fields on the right, and the few pieces the pages share.
+
+export function PageHeader({
+    title,
+    description,
+    actions,
+}: {
+    title: string;
+    description?: ReactNode;
+    actions?: ReactNode;
+}) {
+    return (
+        <header className="flex flex-wrap items-end justify-between gap-4">
+            <Head title={title} />
+            <div className="grid min-w-0 gap-1">
+                <h1 className="text-xl font-semibold wrap-anywhere">{title}</h1>
+                {description && <div className="text-sm text-muted-foreground">{description}</div>}
+            </div>
+            {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </header>
+    );
+}
+
+export function FormSection({
+    title,
+    description,
+    children,
+}: {
+    title: string;
+    description?: string;
+    children: ReactNode;
+}) {
+    const id = useId();
+
+    return (
+        <section
+            aria-labelledby={id}
+            className="grid gap-x-10 gap-y-4 border-t pt-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+        >
+            <div className="grid content-start gap-1">
+                <h2 id={id} className="text-base font-medium">
+                    {title}
+                </h2>
+                {description && <FieldDescription>{description}</FieldDescription>}
+            </div>
+            <FieldGroup>{children}</FieldGroup>
+        </section>
+    );
+}
+
+/** The buttons below a form's last section. */
+export function FormFooter({ children }: { children: ReactNode }) {
+    return <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-6">{children}</div>;
+}
+
+/** A part of a page below its header, with a title. */
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+    const id = useId();
+
+    return (
+        <section aria-labelledby={id} className="grid content-start gap-3">
+            <h2 id={id} className="text-base font-medium">
+                {title}
+            </h2>
+            {children}
+        </section>
+    );
+}
+
+/** Says that someone else changed the contact since the page was read, and loads it as it is now. */
+export function StaleNotice({ message, reload }: { message?: string; reload: string }) {
+    const { t } = useTranslation();
+
+    if (!message) {
+        return null;
+    }
+
+    return (
+        <Alert variant="destructive">
+            <AlertTitle>{t('contacts.stale.title')}</AlertTitle>
+            <AlertDescription>{message}</AlertDescription>
+            <AlertAction>
+                <Button type="button" variant="outline" onClick={() => router.visit(reload, { preserveState: false })}>
+                    {t('contacts.stale.reload')}
+                </Button>
+            </AlertAction>
+        </Alert>
+    );
+}
+
+// Asks before a change that can't be undone, as a form of its own so Enter confirms. The dialog renders in a portal,
+// yet React bubbles its submit along the component tree to any form the dialog sits in, so it stops there.
+export function ConfirmDialog({
+    open,
+    title,
+    description,
+    confirm,
+    processing,
+    onCancel,
+    onConfirm,
+}: {
+    open: boolean;
+    title: string;
+    description: string;
+    confirm: string;
+    processing: boolean;
+    onCancel: () => void;
+    onConfirm: () => void;
+}) {
+    const { t } = useTranslation();
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        event.stopPropagation();
+        onConfirm();
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={(isOpen) => !isOpen && !processing && onCancel()}>
+            <DialogContent>
+                <form onSubmit={submit} className="flex flex-col gap-6">
+                    <DialogHeader>
+                        <DialogTitle>{title}</DialogTitle>
+                        <DialogDescription>{description}</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={onCancel}>
+                            {t('contacts.cancel')}
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={processing}>
+                            {confirm}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** A country's name in the reader's language, from its code of ISO 3166-1. */
+export function countryName(locale: string, code: string): string {
+    try {
+        return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
+    } catch {
+        return code;
+    }
+}

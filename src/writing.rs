@@ -219,6 +219,7 @@ pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::R
 /// Takes SQLite's lock for a change before anything else in the transaction reads, such as the application asking
 /// who may do it, when a caller opened the transaction around more than the change, as an MCP server does around a
 /// tool. A write that matches no row is enough: SQLite takes its lock for the statement, not for a row.
+#[cfg(feature = "mcp")]
 pub(crate) async fn lock_database_on_sqlite() -> laravel::Result<()> {
     lock_on_sqlite(ContactId::new(0)).await
 }
@@ -314,7 +315,7 @@ pub(crate) async fn insert_channels(id: ContactId, checked: &Checked) -> laravel
 }
 
 /// The other contacts that have one of the contact's email addresses or phone numbers, in the order of their names.
-async fn possible_duplicates(contact: &Contact) -> laravel::Result<Vec<PossibleDuplicate>> {
+pub(crate) async fn possible_duplicates(contact: &Contact) -> laravel::Result<Vec<PossibleDuplicate>> {
     let addresses: Vec<&str> = contact
         .emails
         .iter()

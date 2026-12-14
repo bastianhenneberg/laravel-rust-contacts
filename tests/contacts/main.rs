@@ -6,6 +6,8 @@ mod common;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod merging;
+#[cfg(feature = "ui")]
+mod pages;
 mod queries;
 mod reading;
 mod regressions;
