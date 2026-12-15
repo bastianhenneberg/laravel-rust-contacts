@@ -347,20 +347,21 @@ them only. Export again for the contact as it is after the change.
 ### Blocked addresses
 
 An address no mail goes to any more, because its server refused mail for good, or its owner complained or objected, is
-blocked with `block_email(&address, reason, since)`, the `BlockReason` being `Bounce`, `Complaint`, `SendingFailure` or
-`Other`. The block belongs to the mailbox, not to a contact: it holds for every contact that lists the address, however
-it is written (`Ada@Bücher.de` is `ada@xn--bcher-kva.de`), and stays when a contact is changed, merged or deleted; an
-address blocked already keeps its first reason and day. Whatever sends mail to a contact takes its addresses from
-`deliverable_emails(&contact)`, in the order the contact prefers them, without the blocked ones; `is_blocked(&address)`
-asks for any address, `blocks_among(&addresses)` for many at once, such as an import's, and `blocks_of(&contact)` names
-a contact's blocks with reason and day, in one query. The contact's page marks a blocked address, and the JSON and
-`contacts_show` name them under `email_blocks`. For a request for access, add them in `ContactsUser::export_sections`.
+blocked with `block_email(&address, reason, since)`, many at once with `block_emails`, the `BlockReason` being `Bounce`,
+`Complaint`, `SendingFailure` or `Other`. The block belongs to the mailbox, not to a contact: it holds for every contact
+that lists the address, however it is written (`Ada@Bücher.de` is `ada@xn--bcher-kva.de`), and stays when a contact is
+changed, merged or deleted; an address blocked already keeps its first reason and day. Whatever sends mail to a contact
+takes its addresses from `deliverable_emails(&contact)`, in the order the contact prefers them, without the blocked
+ones; `is_blocked(&address)` asks for any address, `blocks_among(&addresses)` for many at once, such as an import's, and
+`blocks_of(&contact)` names a contact's blocks with reason and day, in one query. The contact's page marks a blocked
+address, and the JSON and `contacts_show` name them under `email_blocks`. For a request for access, add them in
+`ContactsUser::export_sections`.
 
-`contact_email_blocks` holds the SHA-256 of each address, in lowercase with its domain in ASCII, not the address: it
-answers whether an address is blocked without naming any. The hash has no salt, so that an address can be looked up;
-it is pseudonymous, not anonymous. The block is kept after the contact is deleted on the ground of legitimate
-interest, so that an address whose owner objected isn't written to again (GDPR Art. 17(3) and Art. 21). Lifting a
-block is not part of this version.
+`contact_email_blocks` holds the SHA-256 of each address in its `EmailAddress::canonical` form (lowercase, domain in
+ASCII, letters composed as Unicode NFC), not the address: it answers whether an address is blocked without naming any.
+The hash has no salt, so that an address can be looked up; it is pseudonymous, not anonymous. The block is kept after
+the contact is deleted on the ground of legitimate interest, so that an address whose owner objected isn't written to
+again (GDPR Art. 17(3) and Art. 21). Lifting a block is not part of this version.
 
 ## Who may do what
 

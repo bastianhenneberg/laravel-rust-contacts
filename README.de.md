@@ -355,22 +355,23 @@ einigen zeigen. Für den Kontakt, wie er nach der Änderung ist, erneut exportie
 ### Gesperrte Adressen
 
 Eine Adresse, an die keine Mail mehr geht, weil ihr Server Mail endgültig abgelehnt hat oder ihr Inhaber sich beschwert
-oder widersprochen hat, wird mit `block_email(&address, reason, since)` gesperrt. Der `BlockReason` ist `Bounce`,
-`Complaint`, `SendingFailure` oder `Other`. Die Sperre gehört zum Postfach, nicht zu einem Kontakt: Sie gilt für jeden
-Kontakt, der die Adresse führt, gleich wie sie geschrieben ist (`Ada@Bücher.de` ist `ada@xn--bcher-kva.de`), und bleibt,
-wenn ein Kontakt geändert, zusammengeführt oder gelöscht wird. Eine schon gesperrte Adresse behält ihren ersten Grund
-und Tag. Was einem Kontakt Mail schickt, nimmt seine Adressen aus `deliverable_emails(&contact)`, in der Reihenfolge,
-die der Kontakt bevorzugt, ohne die gesperrten. `is_blocked(&address)` fragt nach einer beliebigen Adresse,
-`blocks_among(&addresses)` nach vielen auf einmal, etwa denen eines Imports, `blocks_of(&contact)` nennt die Sperren
-eines Kontakts mit Grund und Tag, in einer Abfrage. Die Seite des Kontakts kennzeichnet eine gesperrte Adresse, JSON und
-`contacts_show` nennen sie unter `email_blocks`. Für eine Auskunft nehmen Sie sie in `ContactsUser::export_sections`
-auf.
+oder widersprochen hat, wird mit `block_email(&address, reason, since)` gesperrt, viele auf einmal mit `block_emails`.
+Der `BlockReason` ist `Bounce`, `Complaint`, `SendingFailure` oder `Other`. Die Sperre gehört zum Postfach, nicht zu
+einem Kontakt: Sie gilt für jeden Kontakt, der die Adresse führt, gleich wie sie geschrieben ist (`Ada@Bücher.de` ist
+`ada@xn--bcher-kva.de`), und bleibt, wenn ein Kontakt geändert, zusammengeführt oder gelöscht wird. Eine schon gesperrte
+Adresse behält ihren ersten Grund und Tag. Was einem Kontakt Mail schickt, nimmt seine Adressen aus
+`deliverable_emails(&contact)`, in der Reihenfolge, die der Kontakt bevorzugt, ohne die gesperrten.
+`is_blocked(&address)` fragt nach einer beliebigen Adresse, `blocks_among(&addresses)` nach vielen auf einmal, etwa
+denen eines Imports, `blocks_of(&contact)` nennt die Sperren eines Kontakts mit Grund und Tag, in einer Abfrage. Die
+Seite des Kontakts kennzeichnet eine gesperrte Adresse, JSON und `contacts_show` nennen sie unter `email_blocks`. Für
+eine Auskunft nehmen Sie sie in `ContactsUser::export_sections` auf.
 
-`contact_email_blocks` hält den SHA-256 jeder Adresse, kleingeschrieben und mit der Domain in ASCII, nicht die Adresse
-selbst: Die Liste beantwortet, ob eine Adresse gesperrt ist, ohne eine zu nennen. Der Hash hat kein Salz, damit sich
-eine Adresse nachschlagen lässt; er ist pseudonym, nicht anonym. Die Sperre bleibt nach dem Löschen des Kontakts aus
-berechtigtem Interesse, damit eine Adresse, deren Inhaber widersprochen hat, nicht wieder angeschrieben wird
-(DSGVO Art. 17 Abs. 3 und Art. 21). Eine Sperre aufzuheben gehört nicht zu dieser Version.
+`contact_email_blocks` hält den SHA-256 jeder Adresse in ihrer Form `EmailAddress::canonical` (kleingeschrieben, Domain
+in ASCII, Buchstaben zusammengesetzt nach Unicode NFC), nicht die Adresse selbst: Die Liste beantwortet, ob eine Adresse
+gesperrt ist, ohne eine zu nennen. Der Hash hat kein Salz, damit sich eine Adresse nachschlagen lässt; er ist pseudonym,
+nicht anonym. Die Sperre bleibt nach dem Löschen des Kontakts aus berechtigtem Interesse, damit eine Adresse, deren
+Inhaber widersprochen hat, nicht wieder angeschrieben wird (DSGVO Art. 17 Abs. 3 und Art. 21). Eine Sperre aufzuheben
+gehört nicht zu dieser Version.
 
 ## Wer was darf
 

@@ -4,8 +4,8 @@ use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_contacts::{
-    BlockReason, ContactAbility, EmailAddress, Seen, WrittenContact, block_email, blocks_among, blocks_of,
-    deliverable_emails, is_blocked, merge,
+    BlockReason, ContactAbility, EmailAddress, Seen, WrittenContact, block_email, block_emails, blocks_among,
+    blocks_of, deliverable_emails, is_blocked, merge,
 };
 
 use crate::common::{self, User, ada, added, count, email, person};
@@ -199,6 +199,47 @@ async fn the_blocks_among_many_addresses_come_in_their_order_a_query_a_thousand(
         ]
     );
     assert_eq!(blocks_among(&[]).await?.len(), 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn many_addresses_are_blocked_a_query_a_thousand_each_with_its_first_reason(
+    _app: Application,
+) -> laravel::Result<()> {
+    block_email(&address("n3@example.com"), BlockReason::Bounce, day("2024-03-01")).await?;
+    let mut many: Vec<(EmailAddress, BlockReason, Timestamp)> = (0..1001)
+        .map(|n| {
+            (
+                address(&format!("n{n}@example.com")),
+                BlockReason::Complaint,
+                day("2024-03-02"),
+            )
+        })
+        .collect();
+    many.insert(500, (address("N7@Example.com"), BlockReason::Other, day("2024-03-03")));
+    let queries = common::recording();
+
+    block_emails(&many).await?;
+
+    assert_eq!(queries.lock().map(|queries| queries.len()).ok(), Some(2));
+    assert_eq!(count("contact_email_blocks").await?, 1001);
+    let addresses: Vec<EmailAddress> = [3, 7, 1000].map(|n| address(&format!("n{n}@example.com"))).into();
+    assert_eq!(
+        blocks_among(&addresses)
+            .await?
+            .into_iter()
+            .map(|block| (block.reason, block.since))
+            .collect::<Vec<_>>(),
+        [
+            (BlockReason::Bounce, day("2024-03-01")),
+            (BlockReason::Complaint, day("2024-03-02")),
+            (BlockReason::Complaint, day("2024-03-02")),
+        ]
+    );
+    let before = queries.lock().map(|queries| queries.len()).ok();
+    block_emails(&[]).await?;
+    assert_eq!(queries.lock().map(|queries| queries.len()).ok(), before);
 
     Ok(())
 }

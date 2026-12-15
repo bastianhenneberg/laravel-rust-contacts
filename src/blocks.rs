@@ -6,7 +6,7 @@
 //! someone who knows the address. It is kept after a deletion on the ground of legitimate interest: without it, an
 //! address whose owner objected would be written to again (GDPR Art. 17(3) and Art. 21).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use laravel::Enum;
 use laravel::db::{self, col, values};
@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 
 use crate::{Contact, EmailAddress};
 
-/// How many addresses one query looks up, well below the bind parameters a database takes in one statement.
-const LOOKED_UP_AT_ONCE: usize = 1000;
+/// How many addresses one query looks up or blocks, well below the bind parameters a database takes in one
+/// statement.
+const AT_ONCE: usize = 1000;
 
 /// Why no mail goes to an address any more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
@@ -60,20 +61,43 @@ pub struct EmailBlock {
 ///
 /// The database's error.
 pub async fn block_email(address: &EmailAddress, reason: BlockReason, since: Timestamp) -> laravel::Result<()> {
+    block_emails(&[(address.clone(), reason, since)]).await
+}
+
+/// Blocks mail to each address for its reason, since its day, such as those of an import.
+///
+/// One query for each thousand addresses. An address that is blocked already, or comes twice, keeps its first reason
+/// and day.
+///
+/// # Errors
+///
+/// The database's error.
+pub async fn block_emails(blocks: &[(EmailAddress, BlockReason, Timestamp)]) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
-    db::table("contact_email_blocks")
-        .upsert(
+    let mut seen = HashSet::new();
+    let rows: Vec<_> = blocks
+        .iter()
+        .map(|(address, reason, since)| (hash_of(address), reason, since))
+        .filter(|(hash, _, _)| seen.insert(hash.clone()))
+        .map(|(hash, reason, since)| {
             values! {
-                address_hash: hash_of(address),
-                reason: reason,
-                blocked_at: since,
+                address_hash: hash,
+                reason: *reason,
+                blocked_at: *since,
                 created_at: now,
                 updated_at: now,
-            },
-            ["address_hash"],
-            values! { address_hash: col("contact_email_blocks.address_hash") },
-        )
-        .await?;
+            }
+        })
+        .collect();
+    for chunk in rows.chunks(AT_ONCE) {
+        db::table("contact_email_blocks")
+            .upsert(
+                chunk.to_vec(),
+                ["address_hash"],
+                values! { address_hash: col("contact_email_blocks.address_hash") },
+            )
+            .await?;
+    }
 
     Ok(())
 }
@@ -109,7 +133,7 @@ pub async fn blocks_of(contact: &Contact) -> laravel::Result<Vec<EmailBlock>> {
 pub async fn blocks_among(addresses: &[EmailAddress]) -> laravel::Result<Vec<EmailBlock>> {
     let hashes: Vec<String> = addresses.iter().map(hash_of).collect();
     let mut blocked: HashMap<String, (BlockReason, Timestamp)> = HashMap::new();
-    for chunk in hashes.chunks(LOOKED_UP_AT_ONCE) {
+    for chunk in hashes.chunks(AT_ONCE) {
         let rows: Vec<(String, BlockReason, Timestamp)> = db::table("contact_email_blocks")
             .select(["address_hash", "reason", "blocked_at"])
             .filter(col("address_hash").is_in(chunk))
@@ -149,9 +173,9 @@ pub async fn deliverable_emails(contact: &Contact) -> laravel::Result<Vec<EmailA
         .collect())
 }
 
-/// The key of `address` in the list: the SHA-256 of the address in lowercase with its domain in ASCII, in hex.
+/// The key of `address` in the list: the SHA-256 of its [canonical form](EmailAddress::canonical), in hex.
 fn hash_of(address: &EmailAddress) -> String {
-    hex::encode(Sha256::digest(address.as_ascii().to_lowercase()))
+    hex::encode(Sha256::digest(address.canonical()))
 }
 
 #[cfg(test)]
@@ -165,6 +189,26 @@ mod tests {
 
         assert_eq!(unicode, ascii);
         assert_eq!(unicode.map(|hash| hash.len()), Ok(64));
+    }
+
+    #[test]
+    fn one_local_part_composed_or_decomposed_has_one_hash() {
+        let composed = EmailAddress::parse("j\u{fc}rgen@example.com").map(|address| hash_of(&address));
+        let decomposed = EmailAddress::parse("ju\u{308}rgen@example.com").map(|address| hash_of(&address));
+
+        assert!(composed.is_ok(), "{composed:?}");
+        assert_eq!(composed, decomposed);
+    }
+
+    #[test]
+    fn the_hash_of_an_international_domain_is_taken_in_ascii() {
+        let hash = EmailAddress::parse("Ada@Bücher.de").map(|address| hash_of(&address));
+
+        // printf 'ada@xn--bcher-kva.de' | sha256sum
+        assert_eq!(
+            hash.as_deref(),
+            Ok("3e3b9bc87b05b3ca231faa6b3d78d6bff71838d879ead98f54de42af135e87ca")
+        );
     }
 
     #[test]

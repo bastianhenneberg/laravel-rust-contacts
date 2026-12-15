@@ -74,7 +74,9 @@ use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
 
 pub use affiliation::{Affiliation, WrittenAffiliation, affiliate, unaffiliate};
-pub use blocks::{BlockReason, EmailBlock, block_email, blocks_among, blocks_of, deliverable_emails, is_blocked};
+pub use blocks::{
+    BlockReason, EmailBlock, block_email, block_emails, blocks_among, blocks_of, deliverable_emails, is_blocked,
+};
 pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, EmailKind, PhoneKind};
 pub use contact::{Contact, ContactId, Seen};
 pub use country::CountryCode;

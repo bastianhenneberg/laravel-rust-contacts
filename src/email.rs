@@ -5,6 +5,7 @@ use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory, Script};
 use icu_properties::{CodePointMapData, CodePointSetData};
 use idna::uts46::{AsciiDenyList, Hyphens, Uts46};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::ParseError;
 
@@ -30,6 +31,7 @@ use crate::ParseError;
 /// assert_eq!(address.as_str(), "Taylor@bücher.de");
 /// assert_eq!(address.as_ascii(), "Taylor@xn--bcher-kva.de");
 /// assert_eq!(address.to_lowercase(), "taylor@bücher.de");
+/// assert_eq!(address.canonical(), "taylor@xn--bcher-kva.de");
 /// # Ok::<(), laravel_rust_contacts::ParseError>(())
 /// ```
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -96,6 +98,14 @@ impl EmailAddress {
     #[must_use]
     pub fn to_lowercase(&self) -> String {
         self.address.to_lowercase()
+    }
+
+    /// The one form of the address, however it was written: in lowercase, with its domain in ASCII and its letters
+    /// composed (Unicode NFC, as RFC 6532 asks for), so a `ü` typed as one character and one pasted as `u` with a
+    /// diaeresis are the same. What keeps a list of addresses, such as the blocked ones, keys them by this form.
+    #[must_use]
+    pub fn canonical(&self) -> String {
+        self.ascii.to_lowercase().nfc().collect()
     }
 }
 
