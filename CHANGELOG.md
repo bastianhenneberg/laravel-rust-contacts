@@ -3,6 +3,56 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.3.0 – 2026-12-15
+
+### Added
+
+- A person's birthday and job title: `Contact::birthday`, a `Birthday` read from vCard's `1985-04-12` or `19850412`, or
+  `--04-12` without the year, never in the future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`), and
+  `Contact::job_title`, checked as a name. An organization has neither
+  (`contacts_organization_without_personal_details`), and the database refuses both for it and keeps a birthday to its
+  form, on every database, past the package's functions as well. The job title is searched with the names.
+- Web addresses: `Contact::urls`, up to 20 `ContactUrl`s in their order, the first the website, in the table
+  `contact_urls`. A `WebAddress` is an `http` or `https` URL with a host, without a user name or password, a space, a
+  control or an invisible character, at most 2048 characters, written without its scheme as `https://`
+  (`contacts_web_address_invalid`, `contacts_web_address_listed_twice`). A stored address that isn't one doesn't load.
+- `WrittenContact` takes `birthday`, `job_title` and `urls`; the routes, the MCP tools `contacts_create`,
+  `contacts_update` and `contacts_show`, the pages and the previews of a merge carry them. A merge keeps the birthday
+  and job title of the contact that stays, takes the other's where it has none, and gains the web addresses only the
+  other has.
+- The export writes them: `BDAY`, `TITLE` and `URL` in vCard, `anniversaries` (a `PartialDate` without the year when it
+  isn't known), `titles` and `links` in JSContact.
+- Blocking by hand: `block_email_of(contact, &address, reason)` blocks an address the contact lists and
+  `unblock_email_of(contact, &address)` lifts the block, with the contact locked first
+  (`contacts_email_address_not_listed`, `contacts_email_address_blocked_already`, `contacts_email_address_not_blocked`).
+  The ability `ContactAbility::Block`, the routes `POST` and `DELETE /contacts/{contact}/email-blocks`, the MCP tools
+  `contacts_block_email` and `contacts_unblock_email`, and on the contact's page a dialog for each address with the
+  reason to choose, all with a toast (`contacts.toasts.blocked`, `contacts.toasts.unblocked`). `EmailBlocked` and
+  `EmailUnblocked` tell the application in the same transaction, for its audit log; `EmailBlock::address_hash` names the
+  address there.
+
+### Changed
+
+- A name and a job title hold no character that can't be seen, such as a zero width space, a word joiner, a soft hyphen,
+  a line or paragraph separator or a Hangul filler, and aren't made only of characters that show nothing:
+  `contacts_name_invisible_character`. The zero width joiner and non-joiner stay (UAX #31), and a search folds them away
+  instead of reading them as a space, so a name with one is found as one word.
+- The page of a contact links a web address only when it starts with `http://` or `https://`, opened without the page's
+  referrer.
+- `SHOW_TOOL` and `CREATE_TOOL` name the new fields.
+
+### Upgrading
+
+- Take the tag `v0.3.0`; run `laravel migrate` for the new columns and `contact_urls`; with `ui`, `laravel contacts:ui`
+  and `laravel wayfinder:generate` for the pages' new props.
+- Map `ContactAbility::Block` to a permission of its own in `ContactsUser::may`, such as `contacts.block`; until then
+  nobody may block by hand.
+- Write `EmailBlocked` and `EmailUnblocked` to the audit log.
+- Translate the new messages, `contacts_block_email_tool` and `contacts_unblock_email_tool`, and the changed
+  `contacts_show_tool` and `contacts_create_tool`.
+- A name with an invisible character that was stored before is refused at its next change, under its field, until it is
+  cleaned.
+
 ## 0.2.0 – 2026-12-15
 
 ### Added
