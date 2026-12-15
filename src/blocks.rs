@@ -67,8 +67,9 @@ impl EmailBlock {
 /// Someone decided it by hand, such as when the owner objected on the phone. The application hears of it through
 /// [`EmailBlocked`], in the same transaction.
 ///
-/// The contact is locked first: the address is checked against its list as it is, not as a change at the same time
-/// leaves it.
+/// The block is written first, at once, so that of two contacts that list the address and are blocked at the same
+/// time, one blocks it and the other is told it is blocked already. The contact is locked next: the address is checked
+/// against its list as it is, not as a change at the same time leaves it.
 ///
 /// # Errors
 ///
@@ -83,14 +84,23 @@ pub async fn block_email_of(
     reason: BlockReason,
 ) -> laravel::Result<EmailBlock> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
+        lock_on_sqlite(contact).await?;
+        let since = laravel::now().timestamp();
+        let blocked = db::table("contact_email_blocks")
+            .insert_or_ignore(values! {
+                address_hash: hash_of(address),
+                reason: reason,
+                blocked_at: since,
+                created_at: since,
+                updated_at: since,
+            })
+            .await?;
         let address = listed(contact, address).await?;
-        if is_blocked(&address).await? {
+        if blocked == 0 {
             return Err(InvalidInput::new()
                 .with("address", EMAIL_ADDRESS_BLOCKED_ALREADY)
                 .into());
         }
-        let since = laravel::now().timestamp();
-        block_email(&address, reason, since).await?;
         let block = EmailBlock { address, reason, since };
         EmailBlocked {
             contact,
@@ -108,6 +118,9 @@ pub async fn block_email_of(
 /// Mail goes to the address again, for every contact that lists it. The application hears of it through
 /// [`EmailUnblocked`], in the same transaction.
 ///
+/// The block is locked first, so that of two contacts that list the address and are unblocked at the same time, one
+/// lifts it and the other is told it isn't blocked.
+///
 /// # Errors
 ///
 /// - `404` when the contact is not there.
@@ -117,14 +130,20 @@ pub async fn block_email_of(
 /// - The database's error.
 pub async fn unblock_email_of(contact: ContactId, address: &EmailAddress) -> laravel::Result<EmailBlock> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
+        lock_on_sqlite(contact).await?;
+        let blocks = db::table("contact_email_blocks").filter(col("address_hash").eq(hash_of(address)));
+        let blocked: Option<(BlockReason, Timestamp)> = blocks
+            .clone()
+            .select(["reason", "blocked_at"])
+            .lock_for_update()
+            .first()
+            .await?;
         let address = listed(contact, address).await?;
-        let Some(block) = blocks_among(std::slice::from_ref(&address)).await?.pop() else {
+        let Some((reason, since)) = blocked else {
             return Err(InvalidInput::new().with("address", EMAIL_ADDRESS_NOT_BLOCKED).into());
         };
-        db::table("contact_email_blocks")
-            .filter(col("address_hash").eq(block.address_hash()))
-            .delete()
-            .await?;
+        blocks.delete().await?;
+        let block = EmailBlock { address, reason, since };
         EmailUnblocked {
             contact,
             block: block.clone(),
@@ -138,7 +157,6 @@ pub async fn unblock_email_of(contact: ContactId, address: &EmailAddress) -> lar
 
 /// `address` as the contact `contact` lists it, with the contact locked until the transaction ends.
 async fn listed(contact: ContactId, address: &EmailAddress) -> laravel::Result<EmailAddress> {
-    lock_on_sqlite(contact).await?;
     let contact = Contact::query()
         .with(Contact::emails.query(|emails| emails.order_by(ContactEmail::position)))
         .lock_for_update()

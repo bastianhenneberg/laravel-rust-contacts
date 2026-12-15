@@ -14,7 +14,8 @@ use laravel::db::{self, DatabaseError, Driver, col, values};
 use laravel::task;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, Contact, ContactId, Seen, Stale, WrittenAffiliation, affiliate, merge, unaffiliate,
+    CONTACT_CHANGED, Contact, ContactId, EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_NOT_BLOCKED, Seen, Stale,
+    WrittenAffiliation, affiliate, merge, unaffiliate,
 };
 
 use crate::common::mcp::{
@@ -31,6 +32,8 @@ struct Tally {
     done: usize,
     stale: usize,
     gone: usize,
+    /// The errors under `address` of a block or an unblock by hand that was refused.
+    refused: Vec<String>,
     failed: Vec<String>,
 }
 
@@ -44,6 +47,8 @@ impl Tally {
             self.stale += 1;
         } else if text == NOT_FOUND {
             self.gone += 1;
+        } else if let Some(message) = errors["address"][0].as_str() {
+            self.refused.push(message.to_owned());
         } else {
             self.failed.push(text.to_owned());
         }
@@ -978,5 +983,56 @@ async fn a_change_goes_on_when_the_pool_gives_up_on_a_connection_first(app: Appl
     other.commit().await?;
 
     assert_eq!(merged?.id.get(), into);
+    Ok(())
+}
+
+/// A person listing `address`, to block it through.
+async fn listing(name: &str, round: usize, address: &str) -> laravel::Result<i64> {
+    let written = laravel_rust_contacts::WrittenContact {
+        emails: vec![crate::common::email(address)],
+        ..person(&format!("{name} {round}"), "Shares")
+    };
+    Ok(added(written).await?.id.get())
+}
+
+// A block belongs to the address, not to a contact: two contacts that list it, blocked or unblocked at the same time,
+// block or unblock it once, and the other is told it is blocked already, or not blocked.
+#[laravel::test(app = mcp_on_the_database)]
+#[ignore = "needs a database of its own, named in CONTACTS_CONCURRENCY"]
+async fn one_address_of_two_contacts_is_blocked_and_unblocked_once(app: Application) -> laravel::Result<()> {
+    given_a_database_of_its_own();
+    app.command("migrate:fresh --force").await.assert_successful();
+    let (mut blocked, mut unblocked) = (Tally::default(), Tally::default());
+    for round in 0..ROUNDS {
+        let shared = format!("shared{round}@example.com");
+        let (ada, grace) = (
+            listing("Ada", round, &shared).await?,
+            listing("Grace", round, &shared).await?,
+        );
+        let block = |id: i64| {
+            (
+                "contacts_block_email",
+                json!({ "id": id, "address": shared, "reason": "complaint" }),
+            )
+        };
+        let unblock = |id: i64| ("contacts_unblock_email", json!({ "id": id, "address": shared }));
+
+        both(&app, block(ada), block(grace), &mut blocked).await?;
+        assert_eq!(db::table("contact_email_blocks").count().await?, 1);
+        both(&app, unblock(ada), unblock(grace), &mut unblocked).await?;
+        assert_eq!(db::table("contact_email_blocks").count().await?, 0);
+    }
+
+    for (tally, refusal) in [
+        (&blocked, EMAIL_ADDRESS_BLOCKED_ALREADY),
+        (&unblocked, EMAIL_ADDRESS_NOT_BLOCKED),
+    ] {
+        assert!(
+            tally.failed.is_empty() && tally.stale == 0 && tally.gone == 0,
+            "{tally:?}"
+        );
+        assert_eq!(tally.done, ROUNDS, "{tally:?}");
+        assert_eq!(tally.refused, vec![refusal; ROUNDS], "{tally:?}");
+    }
     Ok(())
 }

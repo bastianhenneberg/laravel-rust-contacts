@@ -559,3 +559,41 @@ async fn a_refused_block_by_hand_is_not_told(_app: Application) -> laravel::Resu
     events.assert_not_dispatched::<EmailUnblocked>();
     Ok(())
 }
+
+/// An application that refuses every block and every unblock by hand when it hears of it, in the transaction, as an
+/// audit log that can't write its entry does.
+fn refusing_blocks() -> Application {
+    common::configure()
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: event::Event<EmailBlocked>| -> laravel::Result<()> {
+                Err(laravel::Error::msg("The block can't be noted."))
+            });
+            events.listen_at_dispatch(async |_: event::Event<EmailUnblocked>| -> laravel::Result<()> {
+                Err(laravel::Error::msg("The unblock can't be noted."))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_blocks)]
+async fn a_listener_that_fails_undoes_the_block_and_keeps_it(_app: Application) -> laravel::Result<()> {
+    let ada = added(ada()).await?;
+    let ada_address = address("ada@example.com");
+
+    let blocking = block_email_of(ada.id, &ada_address, BlockReason::Complaint)
+        .await
+        .unwrap_err();
+    assert_eq!(blocking.to_string(), "The block can't be noted.");
+    assert!(!is_blocked(&ada_address).await?, "the block went with the transaction");
+
+    let since: Timestamp = "2024-03-01T08:00:00Z".parse().unwrap_or_else(|error| panic!("{error}"));
+    block_email(&ada_address, BlockReason::Bounce, since).await?;
+    let unblocking = unblock_email_of(ada.id, &ada_address).await.unwrap_err();
+    assert_eq!(unblocking.to_string(), "The unblock can't be noted.");
+    assert_eq!(
+        blocks(&ada).await?,
+        [(ada_address, BlockReason::Bounce, since)],
+        "the block stays as it was"
+    );
+    Ok(())
+}
