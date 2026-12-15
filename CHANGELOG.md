@@ -3,6 +3,34 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.1.2 – 2026-12-15
+
+### Fixed
+
+- A merge or a deletion of a person locks the organizations where the person has a place, in the order of their keys,
+  then the person, before it reads anything. It changed those places without the organizations' locks, which placing
+  someone at an organization takes, and waited for them only after it had read: through the MCP tools, MariaDB failed a
+  merge or a deletion of a person with "record has changed since last read" while someone was placed at their
+  organization, or their organization was deleted or merged, at the same time, and MySQL ended a merge of people in a
+  deadlock while their organizations were merged. The organizations are read on a second connection, on the writer and
+  outside the transaction, and read again after the locks: a place moved to another organization in between is locked,
+  too, without waiting for it, as someone being placed there waits for the person. When places keep moving, or such an
+  organization stays held, the change is answered `409` (`Stale`) after three rounds, to be made again, and through the
+  MCP tools with `contacts_contact_changed` under `version`, after the rights are checked. Without a second connection
+  within a second or the pool's wait, as with a pool of one, only the contacts named are locked, as before.
+- Placing someone at an organization and removing them lock the organization before the person, on the routes and
+  through the MCP tools, instead of the lower key first: on MySQL and MariaDB, moving a place to another organization
+  locks its person, too, so a merge that held the person while it waited for the organization could wait for a change
+  that waited for it.
+- A merge moves the places of its contacts, and placing someone at a position moves the others there down, by the
+  places' keys. Changed by person or by organization, MySQL and MariaDB also locked the next place of that index,
+  another contact's, and MariaDB failed the change with "record has changed since last read" through the MCP tools when
+  that contact's place had changed at the same time.
+- The tests of changes at the same time cover changes across contacts, merges in both directions, changes of
+  neighboring contacts, people added before their organizations, a place that moves while a merge waits, an
+  organization held while a merge finds it, the order in which a place locks its contacts, and pools of one and of two
+  connections, one of them giving up on a connection first, through the MCP tools and the routes.
+
 ## 0.1.1 – 2026-12-14
 
 ### Fixed

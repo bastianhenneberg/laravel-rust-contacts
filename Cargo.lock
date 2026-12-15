@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-contacts"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "email_address",
  "icu_properties",
