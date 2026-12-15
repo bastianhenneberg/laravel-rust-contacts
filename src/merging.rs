@@ -9,7 +9,7 @@ use crate::events::{ContactsMerged, MergingContacts};
 use crate::folding::fold;
 use crate::messages::{MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF};
 use crate::reading::{loaded, with_lists};
-use crate::writing::{ATTEMPTS, contact_row, insert_channels, locked_together, unchanged_since};
+use crate::writing::{ATTEMPTS, contact_row, insert_channels, lock_with_their_organizations, unchanged_since};
 use crate::written::{Checked, CheckedAddress, Names};
 use crate::{
     Affiliation, Contact, ContactAddress, ContactId, ContactKind, EmailAddress, EmailKind, PersonalText, Seen,
@@ -30,9 +30,9 @@ use crate::{
 /// - The key of `from` leads to `into` from then on: [`find`](crate::find), [`find_many`](crate::find_many) and
 ///   [`resolve`](crate::resolve) follow it, also after `into` is merged into a third contact.
 ///
-/// Both contacts are locked, the lower key first. Before anything is written, the listeners of [`MergingContacts`]
-/// point what the application holds at `from` to `into`, or refuse the merge. Then `from` is deleted, and
-/// [`ContactsMerged`] tells the application.
+/// The organizations where both contacts have a place are locked, then both contacts, each the lower key first. Before
+/// anything is written, the listeners of [`MergingContacts`] point what the application holds at `from` to `into`, or
+/// refuse the merge. Then `from` is deleted, and [`ContactsMerged`] tells the application.
 ///
 /// ```no_run
 /// use laravel_rust_contacts::{ContactId, find, merge};
@@ -58,9 +58,9 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
         return Err(refused(MERGED_WITH_ITSELF));
     }
     db::transaction_with_attempts(ATTEMPTS, async |_| {
-        // Both are locked before their lists are read: on MariaDB, a transaction that has read may not lock a row
-        // another changed since, and fails instead of waiting.
-        locked_together(from.id, into.id).await?;
+        // Both are locked before their lists are read, with the organizations of their places: on MariaDB, a
+        // transaction that has read may not lock a row another changed since, and fails instead of waiting.
+        lock_with_their_organizations(&[from.id, into.id]).await?;
         let from_contact = unchanged_since(with_lists().find_or_fail(from.id).await?, from.version)?;
         let into_contact = unchanged_since(with_lists().find_or_fail(into.id).await?, into.version)?;
         if from_contact.kind != into_contact.kind {
@@ -181,8 +181,9 @@ fn checked_address(address: &ContactAddress) -> CheckedAddress {
 /// those of `into`.
 ///
 /// The places are read again here, locked, rather than taken from the contacts read before: a merge of the other side
-/// at the same time, such as of two organizations while two of their people are merged, moves them in between. It
-/// locks the same rows, in the same order, and waits.
+/// at the same time, such as of two organizations while two of their people are merged, moves them in between. They
+/// are locked by their own keys: a locked read by person or organization would lock the next row of that index too,
+/// another contact's place, which MariaDB refuses when another change wrote it after this transaction began to read.
 async fn move_affiliations(from: &Contact, into: &Contact) -> laravel::Result<()> {
     let is_organization = from.kind == ContactKind::Organization;
     let (own_side, other_side): (Side, Side) = if is_organization {
@@ -195,7 +196,15 @@ async fn move_affiliations(from: &Contact, into: &Contact) -> laravel::Result<()
     } else {
         Affiliation::person_id
     };
+    let keys: Vec<i64> = Affiliation::query()
+        .filter(side.is_in([from.id, into.id]))
+        .pluck(Affiliation::id)
+        .await?;
+    if keys.is_empty() {
+        return Ok(());
+    }
     let places: Vec<Affiliation> = Affiliation::query()
+        .filter(Affiliation::id.is_in(&keys))
         .filter(side.is_in([from.id, into.id]))
         .order_by(Affiliation::id)
         .lock_for_update()

@@ -2,9 +2,11 @@
 //! checks need, check, write — and each told to the application by an event.
 
 use std::fmt;
+use std::time::Duration;
 
-use laravel::db::{self, Driver, Values, col, values};
+use laravel::db::{self, DatabaseError, Driver, Values, col, values};
 use laravel::errors::Status;
+use laravel::task;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
@@ -154,6 +156,9 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
 /// Deletes the contact `seen`, with its email addresses, phone numbers and postal addresses, made on the version it was
 /// seen at.
 ///
+/// Locks the organizations where the contact has a place, then the contact, the lower key first: the deletion removes
+/// its places there, and a place changes only under its organization's lock.
+///
 /// # Errors
 ///
 /// - `404` when the contact is not there.
@@ -163,6 +168,7 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
 /// - The database's error.
 pub async fn delete(seen: Seen) -> laravel::Result<()> {
     db::transaction_with_attempts(ATTEMPTS, async |_| {
+        lock_with_their_organizations(&[seen.id]).await?;
         let contact = locked(seen).await?;
         let id = contact.id;
         DeletingContact {
@@ -184,25 +190,16 @@ async fn locked(seen: Seen) -> laravel::Result<Contact> {
     unchanged_since(contact, seen.version)
 }
 
-/// The contacts `first` and `second`, locked against other changes until the transaction ends.
+/// The person `person` and the organization `organization`, locked against other changes until the transaction ends.
 ///
-/// The lower key is locked first, whichever comes first here: two changes of the same two contacts then wait for each
-/// other, instead of each holding one lock and waiting for the other's.
-pub(crate) async fn locked_together(first: ContactId, second: ContactId) -> laravel::Result<(Contact, Contact)> {
-    let (lower, higher) = if first < second {
-        (first, second)
-    } else {
-        (second, first)
-    };
-    lock_on_sqlite(lower).await?;
-    let lower = Contact::query().lock_for_update().find_or_fail(lower).await?;
-    lock_on_sqlite(higher).await?;
-    let higher = Contact::query().lock_for_update().find_or_fail(higher).await?;
-    Ok(if lower.id == first {
-        (lower, higher)
-    } else {
-        (higher, lower)
-    })
+/// The organization is locked first, as by every change of a place: on MySQL and MariaDB, moving a place to another
+/// organization also takes a shared lock on its person, so a change that held the person while it waited for the
+/// organization would wait for one that waits for it.
+pub(crate) async fn locked_together(person: ContactId, organization: ContactId) -> laravel::Result<(Contact, Contact)> {
+    lock_on_sqlite(organization).await?;
+    let organization = Contact::query().lock_for_update().find_or_fail(organization).await?;
+    let person = Contact::query().lock_for_update().find_or_fail(person).await?;
+    Ok((person, organization))
 }
 
 /// The contact, when it is still at `seen_version`; [`Stale`] with the contact as it is otherwise.
@@ -216,21 +213,119 @@ pub(crate) fn unchanged_since(contact: Contact, seen_version: i64) -> laravel::R
     Ok(contact)
 }
 
-/// Locks the contacts `named`, those that are there, the lower key first, as the first thing a transaction does. An MCP
-/// tool that changes something runs in a transaction its server opened: a read before the lock, such as the
+/// Locks the contacts `named`, those that are there, in the order named, as the first thing a transaction does: the
+/// organization an MCP tool names under `id` before the person it names under `person`, as [`locked_together`] does.
+/// An MCP tool that changes something runs in a transaction its server opened: a read before the lock, such as the
 /// application asking who may do it, would fix what MySQL's and MariaDB's transaction sees, and open SQLite's read,
 /// before the tool waits for the lock. The change would then read what was true before the one it waited for, and on
 /// MariaDB fail with "record has changed since last read". With no contact named, SQLite's lock is taken all the
 /// same; a contact that isn't there leaves the answer to the change itself.
 #[cfg(feature = "mcp")]
-pub(crate) async fn lock_ahead(mut named: Vec<ContactId>) -> laravel::Result<()> {
-    named.sort_unstable();
-    named.dedup();
+pub(crate) async fn lock_ahead(named: Vec<ContactId>) -> laravel::Result<()> {
     lock_on_sqlite(named.first().copied().unwrap_or(ContactId::new(0))).await?;
     for id in named {
         Contact::query().lock_for_update().find(id).await?;
     }
     Ok(())
+}
+
+/// Locks the organizations where the people `named` have a place, then the contacts `named`, those that are there, each
+/// the lower key first, before the transaction reads anything: for a change that moves or removes the places of a
+/// person, such as a merge or a deletion.
+///
+/// A place at an organization is guarded by the organization's lock: whoever changes one holds it, as placing someone
+/// there does, who moves the others down. The organizations come before the people, as with every change of a place
+/// (see [`locked_together`]). Read inside the transaction, which organizations those are would fix what MariaDB's
+/// transaction sees before it waits for their locks, so they are read on a connection of their own. They are read
+/// again after the locks, and one that is new is locked, too: an organization merged into another in between moves a
+/// place to one not yet locked. With the people already held, such an organization is locked only when no other
+/// change holds it, as placing someone there does, who waits for the person next: waiting for it would close a
+/// circle. When the places still move, or an organization stays held, after [`LOCK_ROUNDS`] rounds, the change is
+/// answered [`Stale`] for the first contact named, to be made again. Without that connection, the contacts named are
+/// locked alone.
+pub(crate) async fn lock_with_their_organizations(named: &[ContactId]) -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    lock_on_sqlite(named.iter().min().copied().unwrap_or(ContactId::new(0))).await?;
+    if connection.driver() == Driver::Sqlite {
+        // SQLite's one lock holds the whole database, organizations included.
+        lock_in_order(named.to_vec()).await?;
+        return Ok(());
+    }
+    let Some(&first) = named.first() else {
+        return Ok(());
+    };
+    let mut locked = lock_in_order(organizations_of(&connection, named).await?).await?;
+    let named_not_locked: Vec<ContactId> = named.iter().copied().filter(|id| !locked.contains(id)).collect();
+    locked.extend(lock_in_order(named_not_locked).await?);
+    for round in 1..=LOCK_ROUNDS {
+        let moved_to: Vec<ContactId> = organizations_of(&connection, named)
+            .await?
+            .into_iter()
+            .filter(|id| !locked.contains(id))
+            .collect();
+        if moved_to.is_empty() {
+            return Ok(());
+        }
+        if round == LOCK_ROUNDS {
+            break;
+        }
+        locked.extend(lock_those_free(moved_to).await?);
+    }
+    Err(Stale {
+        current: Box::new(loaded(first).await?),
+    }
+    .into())
+}
+
+/// How many rounds a change locks the organizations it finds a person's places at, before it gives up on places that
+/// keep moving to others or on an organization another change holds. A place moves to another organization once the
+/// people are locked only on PostgreSQL; MySQL and MariaDB lock a place's person, too, when it moves.
+const LOCK_ROUNDS: usize = 3;
+
+/// How long a change waits for a connection outside its transaction, to read the organizations of a person's places
+/// on: past it, as when every other connection of the pool is in a transaction, it reads none and locks only the
+/// contacts it names.
+const OUTSIDE_READ_LIMIT: Duration = Duration::from_secs(1);
+
+/// The organizations where the people `named` have a place, read on a connection outside the transaction, on the
+/// writer, as a replica may lag behind. None with a pool of one connection, which the transaction holds, or when no
+/// other comes within [`OUTSIDE_READ_LIMIT`] or the pool's own time for it.
+async fn organizations_of(connection: &db::Connection, named: &[ContactId]) -> laravel::Result<Vec<ContactId>> {
+    if connection.configuration().max_connections < 2 {
+        return Ok(Vec::new());
+    }
+    let read = connection
+        .clone()
+        .outside_transaction()
+        .table("contact_affiliations")
+        .filter(col("person_id").is_in(named))
+        .use_write_connection()
+        .pluck("organization_id");
+    match task::timeout(OUTSIDE_READ_LIMIT, read).await {
+        Ok(Err(error)) if matches!(error.downcast_ref(), Some(DatabaseError::PoolTimedOut)) => Ok(Vec::new()),
+        Ok(organizations) => organizations,
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// Locks those of the contacts `ids` that no other change holds, without waiting, and answers their keys.
+async fn lock_those_free(ids: Vec<ContactId>) -> laravel::Result<Vec<ContactId>> {
+    Contact::query()
+        .filter(Contact::id.is_in(&ids))
+        .skip_locked()
+        .pluck(Contact::id)
+        .await
+}
+
+/// Locks the contacts `ids`, those that are there, the lower key first, and answers the keys in that order: two changes
+/// that lock the same contacts then wait for each other, instead of each holding one lock and waiting for the other's.
+async fn lock_in_order(mut ids: Vec<ContactId>) -> laravel::Result<Vec<ContactId>> {
+    ids.sort_unstable();
+    ids.dedup();
+    for &id in &ids {
+        Contact::query().lock_for_update().find(id).await?;
+    }
+    Ok(ids)
 }
 
 /// Takes SQLite's lock for the contact `id`'s change. SQLite has no row locks and ignores `for update`, and a

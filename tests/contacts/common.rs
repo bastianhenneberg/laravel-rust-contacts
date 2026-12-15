@@ -273,6 +273,13 @@ pub fn recording() -> Arc<Mutex<Vec<(Driver, String)>>> {
     statements
 }
 
+/// Whether `sql` reads at which organizations people have a place: a merge and a deletion read that on a connection
+/// outside their transaction, before their locks and once more after them, except on SQLite.
+pub fn reads_their_organizations(sql: &str) -> bool {
+    sql.starts_with("select \"organization_id\" from \"contact_affiliations\"")
+        || sql.starts_with("select `organization_id` from `contact_affiliations`")
+}
+
 /// The validation errors of a refused change, by field.
 pub fn field_errors(error: &laravel::Error) -> Vec<(String, Vec<String>)> {
     let Some(invalid) = error.downcast_ref::<InvalidInput>() else {
@@ -405,6 +412,31 @@ pub mod mcp {
     /// The application with its tools on the database as it is; see [`on_the_database`](super::on_the_database).
     pub fn mcp_on_the_database() -> Application {
         with_mcp(super::on_the_database())
+    }
+
+    /// [`mcp_on_the_database`] with a pool of one connection, which a change's transaction holds.
+    pub fn mcp_with_one_connection() -> Application {
+        with_mcp(super::on_the_database().with_envs([("DB_MAX_CONNECTIONS", "1")]))
+    }
+
+    /// [`mcp_on_the_database`] with a pool of two connections, which two changes at the same time each hold.
+    pub fn mcp_with_two_connections() -> Application {
+        with_mcp(super::on_the_database().with_envs([("DB_MAX_CONNECTIONS", "2")]))
+    }
+
+    /// [`mcp_with_two_connections`] whose pool lets a query wait for a connection a fifth of a second only, less than a
+    /// change waits for one outside its transaction.
+    pub fn mcp_with_two_connections_waiting_briefly() -> Application {
+        use laravel::config::database::Database;
+        with_mcp(
+            super::on_the_database()
+                .with_envs([("DB_MAX_CONNECTIONS", "2")])
+                .with_config(|config, _| {
+                    for connection in config.section_mut::<Database>().connections.values_mut() {
+                        *connection = connection.clone().acquire_timeout(200.milliseconds());
+                    }
+                }),
+        )
     }
 
     /// The application with its tools, keeping every contact and every two contacts apart.

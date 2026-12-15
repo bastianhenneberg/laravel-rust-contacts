@@ -289,23 +289,24 @@ also nicht die Person.
 
 Eine Person hat Plätze in Unternehmen, ein Unternehmen seine Personen, jeder eine Zeile in `contact_affiliations` mit
 der Funktion der Person. Nur eine Person bekommt einen Platz, und nur in einem Unternehmen; ein Kontakt mit Plätzen
-behält seine Art, und `update` lehnt den Wechsel unter `kind` ab. `affiliate` und `unaffiliate` sperren beide
-Kontakte, den kleineren Schlüssel zuerst, und lassen ihre Versionen, wie sie sind: Ein Platz gehört nicht zum
-Formular eines Kontakts. `AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher. Ein gelesener
-Kontakt bringt die ersten 50 Personen eines Unternehmens mit (`PEOPLE_LOADED`) und `people.count()`, wie viele es hat;
-`people_at(organization).paginate(per_page)` liest sie alle, eine Seite nach der anderen, und gibt für eine Person
-oder einen Schlüssel ohne Kontakt eine leere Seite.
+behält seine Art, und `update` lehnt den Wechsel unter `kind` ab. `affiliate` und `unaffiliate` sperren beide Kontakte,
+das Unternehmen zuerst, und lassen ihre Versionen, wie sie sind: Ein Platz gehört nicht zum Formular eines Kontakts.
+`AffiliationChanged` sagt es der Anwendung, mit dem Platz vorher und nachher. Ein gelesener Kontakt bringt die ersten 50
+Personen eines Unternehmens mit (`PEOPLE_LOADED`) und `people.count()`, wie viele es hat;
+`people_at(organization).paginate(per_page)` liest sie alle, eine Seite nach der anderen, und gibt für eine Person oder
+einen Schlüssel ohne Kontakt eine leere Seite.
 
 ### Zusammenführen
 
-`merge` sperrt beide Kontakte, den kleineren Schlüssel zuerst; zwei Zusammenführungen derselben Kontakte, auch in
-entgegengesetzter Richtung, warten so aufeinander, statt sich zu verklemmen. Abgelehnt werden ein Kontakt mit sich
-selbst und eine Person mit einem Unternehmen (`422` unter `from`) sowie ein Kontakt, der sich geändert hat, seit er
-gesehen wurde (`409`, `Stale`). Nichts geht verloren: Namen, die `into` fehlen, kommen aus `from`, die Notizen werden
-unter einer Linie `---` verbunden (einmal, wenn sie gleich sind), die E-Mail-Adressen, Telefonnummern und Anschriften
-von `from`, die `into` noch nicht hat, kommen hinter seine eigenen, und die Plätze und Personen von `from` ziehen zu
-`into`; einen Platz, den beide im selben Unternehmen haben, gibt es danach einmal. Die Listen können dann länger sein,
-als `update` annimmt.
+`merge` sperrt die Unternehmen, bei denen beide Kontakte einen Platz haben, dann beide Kontakte, jeweils den kleineren
+Schlüssel zuerst; zwei Zusammenführungen derselben Kontakte, auch in entgegengesetzter Richtung, warten so aufeinander,
+statt sich zu verklemmen, und ebenso eine gleichzeitige Änderung ihrer Plätze. `delete` sperrt die Unternehmen einer
+Person genauso, vor der Person. Beim Zusammenführen abgelehnt werden ein Kontakt mit sich selbst und eine Person mit
+einem Unternehmen (`422` unter `from`) sowie ein Kontakt, der sich geändert hat, seit er gesehen wurde (`409`, `Stale`).
+Nichts geht verloren: Namen, die `into` fehlen, kommen aus `from`, die Notizen werden unter einer Linie `---` verbunden
+(einmal, wenn sie gleich sind), die E-Mail-Adressen, Telefonnummern und Anschriften von `from`, die `into` noch nicht
+hat, kommen hinter seine eigenen, und die Plätze und Personen von `from` ziehen zu `into`; einen Platz, den beide im
+selben Unternehmen haben, gibt es danach einmal. Die Listen können dann länger sein, als `update` annimmt.
 
 Bevor etwas geschrieben wird, kommt `MergingContacts` mit beiden Kontakten, in der Transaktion der Zusammenführung:
 Dort hängt die Anwendung ihre Zeilen von `from` auf `into` um, etwa `customers.contact_id`, oder lehnt mit
@@ -573,6 +574,21 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
   geschrieben wird sie gelesen. Anderswo, Europa eingeschlossen, wird so keine Nummer in Gebrauch abgelehnt.
 - Die erste gelesene Telefonnummer lädt die Metadaten von libphonenumber, was etwa 100 ms dauert; jede weitere dauert
   Mikrosekunden.
+- Eine Zusammenführung oder Löschung einer Person liest auf einer zweiten Verbindung des Pools, auf dem Schreib-Server
+  und außerhalb ihrer Transaktion, bei welchen Unternehmen die Person einen Platz hat, und sperrt diese Unternehmen vor
+  der Person. Mit `DB_MAX_CONNECTIONS=1`, oder wenn innerhalb einer Sekunde oder der Wartezeit des Pools keine andere
+  Verbindung frei wird, sperrt sie nur die Kontakte, die sie nennt, wie 0.1.1: Zwei gleichzeitige Änderungen an den
+  Plätzen der Person können dann über die MCP-Werkzeuge, deren Transaktion nicht wiederholt wird, auf MariaDB scheitern
+  („record has changed since last read“) oder auf MySQL in einer Verklemmung enden; die Routen wiederholen sie. Ein Pool
+  mit mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das.
+- Ziehen die Plätze einer Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie
+  wartet, etwa weil ein Unternehmen nach dem anderen in das nächste zusammengeführt wird, sperrt die Änderung sie drei
+  Runden lang und wird dann mit `409` beantwortet (`Stale`, `contacts_contact_changed`), um sie noch einmal zu machen.
+  Auf MySQL und MariaDB kann ein Platz nicht mehr ziehen, sobald die Person gesperrt ist; das braucht also PostgreSQL.
+  Auf ein Unternehmen, das sich erst nach der Sperre der Personen zeigt, wartet sie nicht, weil jemand, der dort einen
+  Platz bekommt, auf die Person wartet: Solange eine andere Änderung es hält, wird sie ebenso mit `409` beantwortet.
+  Über die MCP-Werkzeuge antworten beide wie eine Änderung auf einer älteren Version, mit `contacts_contact_changed`
+  unter `version`.
 
 ## Entwickeln
 

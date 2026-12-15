@@ -75,7 +75,7 @@ impl fmt::Debug for WrittenAffiliation {
 
 /// Places the person `person` at the organization `organization` as `written` says, or changes their place there.
 ///
-/// Locks both contacts, the lower key first, so it waits for a merge or a deletion of either. The contacts' versions
+/// Locks both contacts, the organization first, so it waits for a merge or a deletion of either. The contacts' versions
 /// stay as they are: a place at an organization is no part of a contact's form.
 ///
 /// # Errors
@@ -204,8 +204,14 @@ async fn make_room(person: ContactId, organization: ContactId, index: Option<u32
         None => None,
     };
     if let Some(position) = taken {
-        others
+        // By their keys: an update by organization would lock the next row of that index too, another organization's
+        // place, which MariaDB refuses when another change wrote it after this transaction began to read.
+        let moving_down: Vec<i64> = others
             .filter(Affiliation::position.ge(position))
+            .pluck(Affiliation::id)
+            .await?;
+        Affiliation::query()
+            .filter(Affiliation::id.is_in(&moving_down))
             .increment(Affiliation::position, 1)
             .await?;
         return Ok(position);

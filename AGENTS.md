@@ -59,10 +59,13 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
 - Every new dependency is justified (license, maintenance, why the framework doesn't cover it) in a comment next to
   it; `cargo deny check` stays green, and an ignored advisory says why and when it goes.
 - Every change of a contact keeps one order: transaction, lock the contact's row, read, check, write. An MCP tool that
-  changes something locks the contacts it names before it asks the application who may do it: a read in the
-  transaction the MCP server opens, before the lock, would fix what MySQL's and MariaDB's transaction sees, and
-  SQLite's read, to the time before the change it waits for. Tests with `db::listen` hold the order, and the ignored
-  tests in `tests/contacts/concurrency.rs` run changes at the same time on each database, in CI and with
+  changes something locks the contacts it names before it asks the application who may do it: a read in the transaction
+  the MCP server opens, before the lock, would fix what MySQL's and MariaDB's transaction sees, and SQLite's read, to
+  the time before the change it waits for. A place at an organization is guarded by the organization's lock: a merge or
+  a deletion locks the organizations of a person's places before the person, as placing someone locks the organization
+  before the person (MySQL and MariaDB lock the person when a place moves), each in the order of their keys, after
+  reading which they are on a connection outside the transaction. Tests with `db::listen` hold the order, and the
+  ignored tests in `tests/contacts/concurrency.rs` run changes at the same time on each database, in CI and with
   `scripts/concurrency.sh`.
 - The database checks each kind column against the variants of its enum (`contacts_kind_check` and the entries'
   `*_kind_check`). A new variant of `ContactKind`, `EmailKind`, `PhoneKind` or `AddressKind`, which are

@@ -30,7 +30,7 @@ use crate::messages::{
     SHOW_TOOL, UNAFFILIATE_TOOL, UPDATE_TOOL,
 };
 use crate::shown;
-use crate::writing::lock_ahead;
+use crate::writing::{lock_ahead, lock_with_their_organizations};
 use crate::{
     Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, ExportFormat, MergeRefused,
     Seen, Stale, WrittenAffiliation, WrittenContact,
@@ -248,18 +248,36 @@ impl Action {
         }
     }
 
+    /// Locks the contacts the change names, as [`run`](Self::run) does first. A merge or a deletion that finds an
+    /// organization held answers its [`Stale`] here, to be told after the rights are checked; any other error is the
+    /// answer at once.
+    async fn locked_first(self, input: &Value) -> laravel::Result<Option<laravel::Error>> {
+        match self {
+            Self::Merge | Self::Delete => match lock_with_their_organizations(&contacts_named(input)).await {
+                Err(error) if error.downcast_ref::<Stale>().is_some() => Ok(Some(error)),
+                locked => locked.map(|()| None),
+            },
+            _ if self.effect() != Effect::Reads => lock_ahead(contacts_named(input)).await.map(|()| None),
+            _ => Ok(None),
+        }
+    }
+
     /// Locks the contacts a change names first, then asks for the rights, then reads the arguments, then does what the
     /// route does. A tool that changes something runs in the transaction the MCP server opens around it: the lock is
     /// its first statement, so that a second change at the same time waits for it before it reads anything, the
     /// application's answer to who may do it included, as on the routes. Only arguments that don't pass make it look
     /// for the contacts they name, to answer `404` for one that isn't there before their messages; the change itself
-    /// answers `404` for a contact it doesn't find.
+    /// answers `404` for a contact it doesn't find. A merge or a deletion, which moves or removes a person's places,
+    /// locks the organizations of those places with them. When an organization stays held, that change is told the
+    /// contact changed, as when it was made on an old version, once the rights are checked.
     async fn run<H: ContactsHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
-        if self.effect() != Effect::Reads {
-            lock_ahead(contacts_named(&input)).await?;
-        }
+        let held = self.locked_first(&input).await?;
         let user = holder.contacts_user().or_abort(403)?;
         allowed(user, self.ability()).await?;
+        if let Some(stale) = held {
+            // The first contact named is the one under `id`, whose version is `version`.
+            return told_as_input(Err(stale), |_| "version", "id");
+        }
         match self {
             Self::List => {
                 let listing: Listing = arguments(input).await?;

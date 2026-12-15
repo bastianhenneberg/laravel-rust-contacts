@@ -284,7 +284,7 @@ contact, of its events and of a `WrittenContact` shows nothing personal, so that
 
 A person has places at organizations, an organization its people, each a row of `contact_affiliations` with the person's
 function. Only a person is placed, and only at an organization; a contact with places keeps its kind, and `update`
-refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the lower key first, and leave
+refuses to change it under `kind`. `affiliate` and `unaffiliate` lock both contacts, the organization first, and leave
 their versions as they are: a place is no part of a contact's form. `AffiliationChanged` tells the application, with the
 place before and after. A contact read comes with an organization's first 50 people (`PEOPLE_LOADED`) and with
 `people.count()`, how many it has; `people_at(organization).paginate(per_page)` reads them all, a page at a time, and an
@@ -292,13 +292,14 @@ empty page for a person or a key without a contact.
 
 ### Merging
 
-`merge` locks both contacts, the lower key first, so two merges of the same contacts, even in opposite directions,
-wait for each other instead of deadlocking. It refuses a contact merged with itself and a person merged with an
-organization (`422` under `from`), and a contact changed since it was seen (`409`, `Stale`). Nothing is lost: names
-`into` lacks come from `from`, the notes are joined below a line `---` (once when they are the same), the email
-addresses, phone numbers and postal addresses of `from` that `into` doesn't have come after its own, and the places
-and people of `from` move to `into`, a place both have at the same organization kept once. The lists may then be
-longer than `update` accepts.
+`merge` locks the organizations where both contacts have a place, then both contacts, each the lower key first, so two
+merges of the same contacts, even in opposite directions, wait for each other instead of deadlocking, and so does a
+change of their places at the same time. `delete` locks a person's organizations the same way, before the person.
+`merge` refuses a contact merged with itself and a person merged with an organization (`422` under `from`), and a
+contact changed since it was seen (`409`, `Stale`). Nothing is lost: names `into` lacks come from `from`, the notes are
+joined below a line `---` (once when they are the same), the email addresses, phone numbers and postal addresses of
+`from` that `into` doesn't have come after its own, and the places and people of `from` move to `into`, a place both
+have at the same organization kept once. The lists may then be longer than `update` accepts.
 
 Before anything is written, `MergingContacts` comes with both contacts, in the merge's transaction: the application
 points its rows at `from` to `into` there, such as `customers.contact_id`, or refuses with
@@ -556,6 +557,20 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
   use is refused this way.
 - The first phone number read loads libphonenumber's metadata, which takes about 100 ms; every one after it takes
   microseconds.
+- A merge or a deletion of a person reads at which organizations the person has a place on a second connection of the
+  pool, on the writer and outside its transaction, and locks those organizations before the person. With
+  `DB_MAX_CONNECTIONS=1`, or when no other connection is free within a second or the pool's own wait for one, it locks
+  only the contacts it names, as 0.1.1 did: two changes of the person's places at the same time may then fail on MariaDB
+  ("record has changed since last read") or end in a deadlock on MySQL, through the MCP tools, whose transaction doesn't
+  run again; the routes run it again. A pool of at least 2 connections, and more than changes run at the same time,
+  avoids it.
+- When a person's places keep moving to other organizations while a merge or a deletion waits for them, as when one
+  organization after another is merged into the next, the change locks them for three rounds and is then answered `409`
+  (`Stale`, `contacts_contact_changed`), to be made again. On MySQL and MariaDB a place can't move once the person is
+  locked, so this needs PostgreSQL. An organization found only once the people are locked isn't waited for, as someone
+  being placed there waits for the person: while another change holds it, the change is answered `409` the same way.
+  Through the MCP tools both answer as a change made on an older version does, with `contacts_contact_changed` under
+  `version`.
 
 ## Developing
 

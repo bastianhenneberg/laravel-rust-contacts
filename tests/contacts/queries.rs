@@ -9,7 +9,7 @@ use laravel_rust_contacts::{
 };
 use serde_json::Value;
 
-use crate::common::{self, User, ada, added, email, organization, person, phone, recording};
+use crate::common::{self, User, ada, added, email, organization, person, phone, reads_their_organizations, recording};
 
 #[laravel::test(app = common::create_app)]
 async fn many_contacts_take_one_query_per_table(_app: Application) -> laravel::Result<()> {
@@ -51,9 +51,14 @@ async fn a_page_of_a_search_takes_a_count_and_one_query_per_table(_app: Applicat
 
 /// The statements of one change, from the transaction's beginning to its end, checked for the order the package
 /// keeps: the first statements lock the rows of the `locks` contacts the change touches, one after the other, before
-/// anything else is read or written, their lists included. SQLite, which has no row locks and ignores `for update`, takes the database's lock with a write that
-/// changes nothing before each.
+/// anything else is read or written, their lists included. SQLite, which has no row locks and ignores `for update`,
+/// takes the database's lock with a write that changes nothing first, and may take it again before another. The
+/// organizations a merge or a deletion locks with a person are read outside the transaction and left out here.
 fn assert_locked_before_anything_else(statements: &[(Driver, String)], locks: usize) {
+    let statements: Vec<&(Driver, String)> = statements
+        .iter()
+        .filter(|(_, sql)| !reads_their_organizations(sql))
+        .collect();
     let begin = statements
         .iter()
         .position(|(_, sql)| {
@@ -62,17 +67,15 @@ fn assert_locked_before_anything_else(statements: &[(Driver, String)], locks: us
         .unwrap_or_else(|| panic!("no transaction: {statements:#?}"));
     let reads_contacts = |sql: &str| sql.contains("\"contacts\"") || sql.contains("`contacts`");
     let mut next = begin + 1;
-    for _ in 0..locks {
-        let (driver, sql) = &statements[next];
-        if *driver == Driver::Sqlite {
+    for lock in 0..locks {
+        let (driver, sql) = statements[next];
+        if *driver == Driver::Sqlite && (lock == 0 || sql.starts_with("update")) {
             assert!(sql.starts_with("update") && reads_contacts(sql), "{sql}");
             next += 1;
-            let (_, sql) = &statements[next];
-            assert!(sql.starts_with("select") && reads_contacts(sql), "{sql}");
-        } else {
-            assert!(sql.starts_with("select") && reads_contacts(sql), "{sql}");
-            assert!(sql.contains("for update"), "{sql}");
         }
+        let (driver, sql) = statements[next];
+        assert!(sql.starts_with("select") && reads_contacts(sql), "{sql}");
+        assert!(*driver == Driver::Sqlite || sql.contains("for update"), "{sql}");
         next += 1;
     }
     // The locked contact's lists, read after the last lock.
@@ -87,6 +90,20 @@ fn assert_locked_before_anything_else(statements: &[(Driver, String)], locks: us
         .iter()
         .filter(|(_, sql)| sql.starts_with("update") || sql.starts_with("delete") || sql.starts_with("insert"));
     assert!(writes.count() > 0, "{statements:#?}");
+}
+
+/// How often a merge or a deletion reads at which organizations people have a place, outside its transaction: before
+/// the locks and once more after them, to find one new in between. SQLite's one lock needs neither.
+fn organizations_read_on(driver: Driver) -> usize {
+    if driver == Driver::Sqlite { 0 } else { 2 }
+}
+
+fn assert_organizations_read_outside(statements: &[(Driver, String)]) {
+    let reads = statements
+        .iter()
+        .filter(|(_, sql)| reads_their_organizations(sql))
+        .count();
+    assert_eq!(reads, organizations_read_on(statements[0].0), "{statements:#?}");
 }
 
 #[laravel::test(app = common::create_app)]
@@ -107,7 +124,9 @@ async fn deleting_locks_the_contact_before_it_reads_or_writes(_app: Application)
 
     delete(contact.seen()).await?;
 
-    assert_locked_before_anything_else(&statements.lock().unwrap(), 1);
+    let statements = statements.lock().unwrap();
+    assert_locked_before_anything_else(&statements, 1);
+    assert_organizations_read_outside(&statements);
     Ok(())
 }
 
@@ -119,7 +138,9 @@ async fn a_merge_locks_both_contacts_before_it_reads_or_writes(_app: Application
 
     merge(from.seen(), into.seen()).await?;
 
-    assert_locked_before_anything_else(&statements.lock().unwrap(), 2);
+    let statements = statements.lock().unwrap();
+    assert_locked_before_anything_else(&statements, 2);
+    assert_organizations_read_outside(&statements);
     Ok(())
 }
 
@@ -151,9 +172,10 @@ async fn a_removal_from_an_organization_locks_both_contacts_before_it_reads_or_w
 }
 
 /// The statements of a merge of two contacts with two email addresses, two phone numbers and a postal address each,
-/// without SQLite's two writes for its locks: begin, two locks, both contacts with five lists and a count of people
-/// each, the contact, its three lists deleted and written anew, its places read and locked, the trail added to and
-/// moved on, the other contact deleted, the contact read back with its lists and count, commit.
+/// without SQLite's write for its lock and the two reads of the organizations outside the transaction: begin, two
+/// locks, both contacts with five lists and a count of people each, the contact, its three lists deleted and written
+/// anew, its places read and locked, the trail added to and moved on, the other contact deleted, the contact read back
+/// with its lists and count, commit.
 const MERGE_STATEMENTS: usize = 36;
 
 #[laravel::test(app = common::create_app)]
@@ -165,8 +187,9 @@ async fn a_merge_takes_a_fixed_number_of_statements(_app: Application) -> larave
     merge(from.seen(), into.seen()).await?;
 
     let statements = statements.lock().unwrap();
-    let sqlite = usize::from(statements[0].0 == Driver::Sqlite) * 2;
-    assert_eq!(statements.len(), MERGE_STATEMENTS + sqlite, "{statements:#?}");
+    let sqlite = usize::from(statements[0].0 == Driver::Sqlite);
+    let outside = organizations_read_on(statements[0].0);
+    assert_eq!(statements.len(), MERGE_STATEMENTS + sqlite + outside, "{statements:#?}");
     Ok(())
 }
 

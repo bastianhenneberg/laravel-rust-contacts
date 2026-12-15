@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::common::mcp::{
     FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp, rpc, token,
 };
-use crate::common::{User, ada, added, count, organization, person, recording};
+use crate::common::{User, ada, added, count, organization, person, reads_their_organizations, recording};
 
 /// Every tool, with the ability it needs besides `View` and arguments that don't pass, for the organization
 /// `organization` and the person `person`.
@@ -750,7 +750,8 @@ async fn an_export_over_mcp_carries_what_the_application_holds(app: Application)
 
 /// In the transaction the MCP server opens around a change, the contacts it names are locked before anything else is
 /// read, the application's answer to who may do it included: `locks` of them, each with `for update`. SQLite, which has
-/// no row locks and ignores `for update`, takes the database's lock with a write that changes nothing first.
+/// no row locks and ignores `for update`, takes the database's lock with a write that changes nothing first. The
+/// organizations a merge or a deletion locks with a person are read outside the transaction and left out here.
 fn assert_locked_first(statements: &[(Driver, String)], locks: usize) {
     let begin = statements
         .iter()
@@ -766,6 +767,9 @@ fn assert_locked_first(statements: &[(Driver, String)], locks: usize) {
     let mut taken = 0;
     for (driver, sql) in &statements[begin + 1..asked] {
         let (driver, sql) = (*driver, sql.as_str());
+        if reads_their_organizations(sql) {
+            continue;
+        }
         if driver == Driver::Sqlite && taken == 0 && sql.starts_with("update") {
             assert!(sql.starts_with("update `contacts`"), "{statements:#?}");
             continue;
