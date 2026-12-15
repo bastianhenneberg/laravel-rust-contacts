@@ -105,7 +105,7 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
 
         const details = screen.getByRole('region', { name: t('contacts.show.person') });
         const birthday = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-            new Date(Date.UTC(1815, 11, 10)),
+            new Date(Date.UTC(1985, 11, 10)),
         );
         expect(within(details).getByText(birthday)).toBeTruthy();
         expect(within(details).getByText('Analyst')).toBeTruthy();

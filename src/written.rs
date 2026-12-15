@@ -7,9 +7,9 @@ use laravel::validation::{InvalidInput, Validate};
 
 use crate::folding::{fold, fold_umlauts};
 use crate::messages::{
-    BIRTHDAY_IN_THE_FUTURE, EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
-    ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
-    PHONE_NUMBER_LISTED_TWICE, WEB_ADDRESS_LISTED_TWICE,
+    BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_TOO_EARLY, EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED,
+    ORGANIZATION_WITHOUT_PERSON_NAMES, ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PERSON_NAME_REQUIRED,
+    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE, WEB_ADDRESS_LISTED_TWICE,
 };
 use crate::text::Text;
 use crate::{
@@ -389,12 +389,16 @@ fn read_emails(written: Vec<WrittenEmail>, errors: &mut InvalidInput) -> Vec<(Em
     emails
 }
 
-/// The birthday written, read; none when empty. A birthday after today is refused.
+/// The birthday written, read; none when empty. A birthday after today or before 1900 is refused.
 fn read_birthday(written: Option<String>, errors: &mut InvalidInput) -> Option<Birthday> {
     let written = filled(written)?;
     match Birthday::parse(&written) {
         Ok(birthday) if birthday.is_after(laravel::time::today()) => {
             errors.add("birthday", BIRTHDAY_IN_THE_FUTURE);
+            None
+        }
+        Ok(birthday) if birthday.year().is_some_and(|year| year < Birthday::EARLIEST_YEAR) => {
+            errors.add("birthday", BIRTHDAY_TOO_EARLY);
             None
         }
         Ok(birthday) => Some(birthday),

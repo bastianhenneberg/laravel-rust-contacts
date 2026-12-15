@@ -348,7 +348,8 @@ Anfrage schneidet das Framework ab, wie Laravels `TrimStrings`.
 Eine Person hat einen Geburtstag (`birthday`) und eine Position (`job_title`), ein Unternehmen keins von beiden
 (`contacts_organization_without_personal_details` unter dem Feld, dazu eine Prüfung in der Datenbank). Ein Geburtstag
 ist ein Tag, den es gibt, mit oder ohne Jahr, nie in der Zukunft (`contacts_birthday_invalid`,
-`contacts_birthday_in_the_future`); die Datenbank hält ihn in seiner Form, als `1985-04-12` oder `--04-12`. Jeder
+`contacts_birthday_in_the_future`) und mit einem Jahr ab 1900, damit `0085` als der Vertipper abgelehnt wird, der es ist
+(`contacts_birthday_too_early`, `Birthday::EARLIEST_YEAR`); die Datenbank hält ihn in seiner Form, als `1985-04-12` oder `--04-12`. Jeder
 Kontakt hat bis zu 20 Webadressen in `urls`, die erste seine Website, jede eine `WebAddress`
 (`contacts_web_address_invalid`, `contacts_web_address_listed_twice` unter `urls.{index}`). Eine Webadresse hält kein
 Leer-, Steuer- oder unsichtbares Zeichen: Ein unsichtbares im Host verschwände auf dem Weg zu seinem Punycode, und die

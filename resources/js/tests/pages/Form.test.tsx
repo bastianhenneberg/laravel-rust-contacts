@@ -93,12 +93,12 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
             />,
         );
 
-        expect((screen.getByLabelText(t('contacts.form.birthday_year')) as HTMLInputElement).value).toBe('1815');
+        expect((screen.getByLabelText(t('contacts.form.birthday_year')) as HTMLInputElement).value).toBe('1985');
         await userEvent.click(screen.getByRole('button', { name: t('contacts.form.save') }));
         expect(update).toHaveBeenLastCalledWith(
             '/crm/contacts/7',
             expect.objectContaining({
-                birthday: '1815-12-10',
+                birthday: '1985-12-10',
                 urls: ['https://ada.example/', 'https://example.org/ada'],
             }),
             expect.anything(),
@@ -111,6 +111,23 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
         expect(update).toHaveBeenLastCalledWith(
             '/crm/contacts/7',
             expect.objectContaining({ kind: 'org', birthday: '', job_title: '' }),
+            expect.anything(),
+        );
+    });
+
+    it('sends a year of two digits as typed, for the server to refuse, instead of filling it up to 0085', async () => {
+        inLocale(locale, '/crm/contacts/create');
+        render(<Create choices={choices} action="/crm/contacts" index="/crm/contacts" />);
+
+        await userEvent.type(screen.getByLabelText(t('contacts.form.family_name')), 'Lovelace');
+        await userEvent.type(screen.getByLabelText(t('contacts.form.birthday_day')), '12');
+        await userEvent.selectOptions(screen.getByLabelText(t('contacts.form.birthday_month')), '4');
+        await userEvent.type(screen.getByLabelText(t('contacts.form.birthday_year')), '85');
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.store') }));
+
+        expect(store).toHaveBeenCalledWith(
+            '/crm/contacts',
+            expect.objectContaining({ birthday: '85-04-12' }),
             expect.anything(),
         );
     });

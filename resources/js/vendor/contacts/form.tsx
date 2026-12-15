@@ -63,7 +63,8 @@ function birthdayOf({ day, month, year }: BirthdayParts): string {
         return '';
     }
     const two = (part: string) => part.trim().padStart(2, '0');
-    return `${year ? year.trim().padStart(4, '0') : '-'}-${two(month)}-${two(day)}`;
+    // The year as typed: 85 is no year of a birthday, and the server says so instead of taking it as 0085.
+    return `${year.trim() || '-'}-${two(month)}-${two(day)}`;
 }
 
 function written(contact: ContactsFields | null, version: number | undefined): Written {

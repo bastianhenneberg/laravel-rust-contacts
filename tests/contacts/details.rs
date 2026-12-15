@@ -4,9 +4,9 @@
 use laravel::db::{self, col, values};
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_INVALID, Birthday, ExportFormat, ExportedBy, NAME_INVISIBLE_CHARACTER,
-    ORGANIZATION_WITHOUT_PERSONAL_DETAILS, WEB_ADDRESS_INVALID, WEB_ADDRESS_LISTED_TWICE, WrittenContact, create,
-    export, find, merge, search,
+    BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_INVALID, BIRTHDAY_TOO_EARLY, Birthday, ExportFormat, ExportedBy,
+    NAME_INVISIBLE_CHARACTER, ORGANIZATION_WITHOUT_PERSONAL_DETAILS, WEB_ADDRESS_INVALID, WEB_ADDRESS_LISTED_TWICE,
+    WrittenContact, create, export, find, merge, search,
 };
 use serde_json::{Value, json};
 
@@ -15,7 +15,7 @@ use crate::common::{self, added, count, field_errors, organization, person};
 /// Ada with her birthday, her job title and two web addresses, the second written without its scheme.
 fn ada() -> WrittenContact {
     WrittenContact {
-        birthday: Some("1815-12-10".to_owned()),
+        birthday: Some("1985-12-10".to_owned()),
         job_title: Some("Analyst".to_owned()),
         urls: vec!["https://ada.example/".to_owned(), "Example.ORG/ada".to_owned()],
         ..person("Ada", "Lovelace")
@@ -26,7 +26,7 @@ fn ada() -> WrittenContact {
 async fn a_person_keeps_birthday_job_title_and_web_addresses(_app: Application) -> laravel::Result<()> {
     let contact = added(ada()).await?;
 
-    assert_eq!(contact.birthday, Some(Birthday::parse("1815-12-10").unwrap()));
+    assert_eq!(contact.birthday, Some(Birthday::parse("1985-12-10").unwrap()));
     assert_eq!(contact.job_title.as_deref(), Some("Analyst"));
     let urls: Vec<_> = contact.urls.iter().map(|url| url.url.as_str()).collect();
     assert_eq!(urls, ["https://ada.example/", "https://example.org/ada"]);
@@ -37,7 +37,7 @@ async fn a_person_keeps_birthday_job_title_and_web_addresses(_app: Application) 
         .filter(col("id").eq(contact.id))
         .value("birthday")
         .await?;
-    assert_eq!(stored.as_deref(), Some("1815-12-10"));
+    assert_eq!(stored.as_deref(), Some("1985-12-10"));
 
     let without_year = added(WrittenContact {
         birthday: Some("--0229".to_owned()),
@@ -61,6 +61,10 @@ async fn details_that_dont_read_are_answered_under_their_fields(_app: Applicatio
         ("12.04.1985", BIRTHDAY_INVALID),
         ("0000-01-01", BIRTHDAY_INVALID),
         (&format!("{next_year}-01-01"), BIRTHDAY_IN_THE_FUTURE),
+        // Two digits of a year, as a form that filled them up would send them, or a slip of the first digit.
+        ("0085-04-12", BIRTHDAY_TOO_EARLY),
+        ("1899-12-31", BIRTHDAY_TOO_EARLY),
+        ("85-04-12", BIRTHDAY_INVALID),
     ] {
         let error = create(WrittenContact {
             birthday: Some(birthday.to_owned()),
@@ -74,7 +78,6 @@ async fn details_that_dont_read_are_answered_under_their_fields(_app: Applicatio
             "{birthday}"
         );
     }
-
     let error = create(WrittenContact {
         urls: vec![
             "https://ada.example/".to_owned(),
@@ -119,6 +122,21 @@ async fn details_that_dont_read_are_answered_under_their_fields(_app: Applicatio
     }
     assert_eq!(count("contacts").await?, 0);
     assert_eq!(count("contact_urls").await?, 0);
+
+    let earliest = create(WrittenContact {
+        birthday: Some("1900-01-01".to_owned()),
+        ..person("Ada", "Lovelace")
+    })
+    .await?;
+    assert_eq!(
+        earliest
+            .contact
+            .birthday
+            .map(|birthday| birthday.to_string())
+            .as_deref(),
+        Some("1900-01-01"),
+        "the earliest year is taken"
+    );
     Ok(())
 }
 
@@ -202,7 +220,7 @@ async fn a_merge_keeps_the_details_of_the_one_that_stays_and_gains_the_rest(_app
 
     assert_eq!(
         merged.birthday.map(|birthday| birthday.to_string()).as_deref(),
-        Some("1815-12-10")
+        Some("1985-12-10")
     );
     assert_eq!(merged.job_title.as_deref(), Some("Analyst"));
     let urls: Vec<_> = merged.urls.iter().map(|url| url.url.as_str()).collect();
@@ -224,7 +242,7 @@ async fn the_details_go_into_vcard_and_jscontact(_app: Application) -> laravel::
         .await?
         .content;
     for line in [
-        "BDAY:18151210",
+        "BDAY:19851210",
         "TITLE:Analyst",
         "URL;PREF=1:https://ada.example/",
         "URL;PREF=2:https://example.org/ada",
@@ -242,7 +260,7 @@ async fn the_details_go_into_vcard_and_jscontact(_app: Application) -> laravel::
     let card: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
         card["anniversaries"],
-        json!({ "birthday": { "kind": "birth", "date": { "@type": "PartialDate", "year": 1815, "month": 12, "day": 10 } } })
+        json!({ "birthday": { "kind": "birth", "date": { "@type": "PartialDate", "year": 1985, "month": 12, "day": 10 } } })
     );
     assert_eq!(
         card["titles"],

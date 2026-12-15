@@ -36,6 +36,10 @@ pub struct Birthday {
 }
 
 impl Birthday {
+    /// The earliest year of a birthday the address book takes: an earlier one is a slip, such as `0085` for 1985, not
+    /// the birthday of a contact.
+    pub const EARLIEST_YEAR: u16 = 1900;
+
     /// Reads a birthday, around which spaces are ignored.
     ///
     /// # Errors
@@ -101,7 +105,8 @@ impl Birthday {
     }
 
     /// Whether the birthday comes after `today`: a birthday without a year never does.
-    pub(crate) fn is_after(self, today: Date) -> bool {
+    #[must_use]
+    pub fn is_after(self, today: Date) -> bool {
         self.year.is_some_and(|year| {
             (i32::from(year), i32::from(self.month), i32::from(self.day))
                 > (

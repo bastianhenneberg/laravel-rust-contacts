@@ -339,7 +339,8 @@ from a request, as Laravel's `TrimStrings` does.
 
 A person has a `birthday` and a `job_title`, an organization neither (`contacts_organization_without_personal_details`
 under the field, and a check in the database). A birthday is a day that exists, with or without its year, never in the
-future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`); the database keeps it to its form, as
+future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`) and with a year from 1900 on, so that `0085` is
+refused as the slip it is (`contacts_birthday_too_early`, `Birthday::EARLIEST_YEAR`); the database keeps it to its form, as
 `1985-04-12` or `--04-12`. Every contact has up to 20 web addresses in `urls`, the first its website, each a
 `WebAddress` (`contacts_web_address_invalid`, `contacts_web_address_listed_twice` under `urls.{index}`). A web address
 holds no space, control or invisible character: an invisible one in a host would vanish on the way to its punycode, and
