@@ -8,7 +8,8 @@ All notable changes to this crate are documented here. The format follows
 ### Added
 
 - A person's birthday and job title: `Contact::birthday`, a `Birthday` read from vCard's `1985-04-12` or `19850412`, or
-  `--04-12` without the year, never in the future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`), and
+  `--04-12` without the year, never in the future and with a year from 1900 on (`contacts_birthday_invalid`,
+  `contacts_birthday_in_the_future`, `contacts_birthday_too_early`), and
   `Contact::job_title`, checked as a name. An organization has neither
   (`contacts_organization_without_personal_details`), and the database refuses both for it and keeps a birthday to its
   form, on every database, past the package's functions as well. The job title is searched with the names.
@@ -25,6 +26,8 @@ All notable changes to this crate are documented here. The format follows
 - Blocking by hand: `block_email_of(contact, &address, reason)` blocks an address the contact lists and
   `unblock_email_of(contact, &address)` lifts the block, with the contact locked first
   (`contacts_email_address_not_listed`, `contacts_email_address_blocked_already`, `contacts_email_address_not_blocked`).
+  The block is written or locked before anything else, so of two contacts listing one address that are blocked or
+  unblocked at the same time, one does it and the other is refused.
   The ability `ContactAbility::Block`, the routes `POST` and `DELETE /contacts/{contact}/email-blocks`, the MCP tools
   `contacts_block_email` and `contacts_unblock_email`, and on the contact's page a dialog for each address with the
   reason to choose, all with a toast (`contacts.toasts.blocked`, `contacts.toasts.unblocked`). `EmailBlocked` and
@@ -43,6 +46,8 @@ All notable changes to this crate are documented here. The format follows
 
 ### Upgrading
 
+- Breaking: `WrittenContact` has the public fields `birthday`, `job_title` and `urls`. A `WrittenContact { .. }` written
+  out field by field no longer compiles; add the three, or start from `..WrittenContact::new(kind)`.
 - Take the tag `v0.3.0`; run `laravel migrate` for the new columns and `contact_urls`; with `ui`, `laravel contacts:ui`
   and `laravel wayfinder:generate` for the pages' new props.
 - Map `ContactAbility::Block` to a permission of its own in `ContactsUser::may`, such as `contacts.block`; until then
