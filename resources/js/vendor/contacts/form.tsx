@@ -1,5 +1,5 @@
 import { Link, useForm, usePage } from '@inertiajs/react';
-import { type FormEvent, type ReactNode, useId } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
@@ -15,7 +15,7 @@ import {
     type ContactsPhoneKind,
 } from '@/wayfinder/pages';
 
-import { countryName, FormFooter, FormSection, StaleNotice } from './frame';
+import { birthdayParts, countryName, FormFooter, FormSection, StaleNotice } from './frame';
 import { type MessageKey, useTranslation } from './i18n';
 
 const KINDS: ContactsKind[] = ['individual', 'org'];
@@ -34,17 +34,36 @@ interface WrittenAddress {
     country: string;
 }
 
-/** The contact as the form writes it: what `WrittenContact` reads, with the version a change is made on. */
+/**
+ * The contact as the form holds it: what `WrittenContact` reads, with the version a change is made on. The birthday
+ * is held in its parts beside it, and joined into one value when the form is sent.
+ */
 interface Written {
     version?: number;
     kind: ContactsKind;
     given_name: string;
     family_name: string;
     name: string;
+    job_title: string;
     emails: { address: string; kind: ContactsEmailKind }[];
     phones: { number: string; kind: ContactsPhoneKind }[];
+    urls: { url: string }[];
     addresses: WrittenAddress[];
     note: string;
+}
+
+/**
+ * The birthday the form's parts make, as the server reads it: `1985-04-12`, `--04-12` without the year, or nothing
+ * when all are empty. A part left out makes a value the server refuses, so the reader hears what is missing.
+ */
+type BirthdayParts = ReturnType<typeof birthdayParts>;
+
+function birthdayOf({ day, month, year }: BirthdayParts): string {
+    if (!day && !month && !year) {
+        return '';
+    }
+    const two = (part: string) => part.trim().padStart(2, '0');
+    return `${year ? year.trim().padStart(4, '0') : '-'}-${two(month)}-${two(day)}`;
 }
 
 function written(contact: ContactsFields | null, version: number | undefined): Written {
@@ -54,8 +73,10 @@ function written(contact: ContactsFields | null, version: number | undefined): W
         given_name: contact?.given_name ?? '',
         family_name: contact?.family_name ?? '',
         name: contact?.name ?? '',
+        job_title: contact?.job_title ?? '',
         emails: contact?.emails.map(({ address, kind }) => ({ address, kind })) ?? [],
         phones: contact?.phones.map(({ display, kind }) => ({ number: display, kind })) ?? [],
+        urls: contact?.urls.map((url) => ({ url })) ?? [],
         addresses:
             contact?.addresses.map((address) => ({
                 kind: address.kind,
@@ -89,6 +110,7 @@ export function ContactForm({
 }) {
     const { t, locale } = useTranslation();
     const form = useForm<Written>(written(contact, version));
+    const [birthday, setBirthday] = useState<BirthdayParts>(birthdayParts(contact?.birthday ?? null));
     const { data, setData, processing } = form;
     const errors = form.errors as Record<string, string | undefined>;
     const isPerson = data.kind === 'individual';
@@ -97,10 +119,14 @@ export function ContactForm({
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        // The names of the other kind go empty, so a contact whose kind changed doesn't keep them.
-        form.transform((written) =>
-            written.kind === 'individual' ? { ...written, name: '' } : { ...written, given_name: '', family_name: '' },
-        );
+        // The names of the other kind go empty, so a contact whose kind changed doesn't keep them; only a person has a
+        // birthday and a job title.
+        form.transform((written) => {
+            const sent = { ...written, urls: written.urls.map(({ url }) => url) };
+            return written.kind === 'individual'
+                ? { ...sent, name: '', birthday: birthdayOf(birthday) }
+                : { ...sent, given_name: '', family_name: '', job_title: '', birthday: '' };
+        });
         if (version === undefined) {
             form.post(action, { preserveScroll: true });
         } else {
@@ -108,7 +134,7 @@ export function ContactForm({
         }
     }
 
-    function change<K extends 'emails' | 'phones' | 'addresses'>(
+    function change<K extends 'emails' | 'phones' | 'urls' | 'addresses'>(
         list: K,
         at: number,
         item: Partial<Written[K][number]>,
@@ -119,7 +145,7 @@ export function ContactForm({
         }));
     }
 
-    function remove(list: 'emails' | 'phones' | 'addresses', at: number) {
+    function remove(list: 'emails' | 'phones' | 'urls' | 'addresses', at: number) {
         setData((written) => ({ ...written, [list]: written[list].filter((_, index) => index !== at) }));
     }
 
@@ -179,6 +205,25 @@ export function ContactForm({
                     />
                 )}
             </FormSection>
+
+            {isPerson && (
+                <FormSection title={t('contacts.form.person')} description={t('contacts.form.person_description')}>
+                    <TextField
+                        id={`${id}-job-title`}
+                        label={t('contacts.form.job_title')}
+                        value={data.job_title}
+                        onChange={(value) => setData('job_title', value)}
+                        error={errors.job_title}
+                        autoComplete="organization-title"
+                    />
+                    <BirthdayFields
+                        id={`${id}-birthday`}
+                        birthday={birthday}
+                        onChange={(part, value) => setBirthday((parts) => ({ ...parts, [part]: value }))}
+                        error={errors.birthday}
+                    />
+                </FormSection>
+            )}
 
             <FormSection title={t('contacts.form.emails')} description={t('contacts.form.emails_description')}>
                 {data.emails.map((email, at) => {
@@ -246,6 +291,29 @@ export function ContactForm({
                 <FieldError>{errors.phones}</FieldError>
                 <AddButton onClick={() => setData('phones', [...data.phones, { number: '', kind: 'work' }])}>
                     {t('contacts.form.add_phone')}
+                </AddButton>
+            </FormSection>
+
+            <FormSection title={t('contacts.form.urls')} description={t('contacts.form.urls_description')}>
+                {data.urls.map(({ url }, at) => {
+                    const item = t('contacts.form.url', { position: at + 1 });
+                    return (
+                        <Row key={at} item={item} onRemove={() => remove('urls', at)}>
+                            <TextField
+                                id={`${id}-url-${at}`}
+                                label={item}
+                                type="url"
+                                value={url}
+                                onChange={(changed) => change('urls', at, { url: changed })}
+                                error={errors[`urls.${at}`]}
+                                autoComplete="url"
+                            />
+                        </Row>
+                    );
+                })}
+                <FieldError>{errors.urls}</FieldError>
+                <AddButton onClick={() => setData('urls', [...data.urls, { url: '' }])}>
+                    {t('contacts.form.add_url')}
                 </AddButton>
             </FormSection>
 
@@ -328,7 +396,7 @@ function TextField({
     value: string;
     onChange: (value: string) => void;
     error?: string;
-    type?: 'text' | 'email' | 'tel';
+    type?: 'text' | 'email' | 'tel' | 'url';
     autoComplete?: string;
 }) {
     return (
@@ -389,6 +457,76 @@ function KindField<K extends string>({
             </Select>
             <FieldError>{error}</FieldError>
         </Field>
+    );
+}
+
+/** A birthday in three fields: the day, the month by its name, and the year, which may stay empty. */
+function BirthdayFields({
+    id,
+    birthday: { day, month, year },
+    onChange,
+    error,
+}: {
+    id: string;
+    birthday: BirthdayParts;
+    onChange: (part: keyof BirthdayParts, value: string) => void;
+    error?: string;
+}) {
+    const { t, locale } = useTranslation();
+    const months = Array.from({ length: 12 }, (_, at) => ({
+        value: String(at + 1),
+        name: new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(
+            new Date(Date.UTC(2000, at, 1)),
+        ),
+    }));
+
+    return (
+        <fieldset className="grid gap-3" data-invalid={invalid(error)}>
+            <legend className="mb-3 text-sm font-medium">{t('contacts.form.birthday')}</legend>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.4fr)] gap-3 sm:grid-cols-[6rem_12rem_7rem]">
+                <Field data-invalid={invalid(error)} className="min-w-0">
+                    <FieldLabel htmlFor={`${id}-day`}>{t('contacts.form.birthday_day')}</FieldLabel>
+                    <Input
+                        id={`${id}-day`}
+                        inputMode="numeric"
+                        maxLength={2}
+                        value={day}
+                        onChange={(event) => onChange('day', event.target.value)}
+                        autoComplete="bday-day"
+                        aria-invalid={invalid(error)}
+                    />
+                </Field>
+                <Field data-invalid={invalid(error)} className="min-w-0">
+                    <FieldLabel htmlFor={`${id}-month`}>{t('contacts.form.birthday_month')}</FieldLabel>
+                    <Select value={month} onValueChange={(chosen) => onChange('month', chosen)}>
+                        <SelectTrigger id={`${id}-month`} className="w-full" aria-invalid={invalid(error)}>
+                            <SelectValue placeholder={t('contacts.form.birthday_month_none')} />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {months.map(({ value, name }) => (
+                                <SelectItem key={value} value={value}>
+                                    {name}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </Field>
+                <Field data-invalid={invalid(error)} className="min-w-0">
+                    <FieldLabel htmlFor={`${id}-year`}>{t('contacts.form.birthday_year')}</FieldLabel>
+                    <Input
+                        id={`${id}-year`}
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={year}
+                        onChange={(event) => onChange('year', event.target.value)}
+                        autoComplete="bday-year"
+                        aria-invalid={invalid(error)}
+                    />
+                </Field>
+            </div>
+            <FieldDescription>{t('contacts.form.birthday_description')}</FieldDescription>
+            <FieldError>{error}</FieldError>
+        </fieldset>
     );
 }
 

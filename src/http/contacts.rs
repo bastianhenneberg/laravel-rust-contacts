@@ -386,6 +386,8 @@ pub(crate) mod pages {
         merge: Option<String>,
         /// Its export in each format, for someone who may.
         export: Option<Exports>,
+        /// Where blocking mail to one of its addresses goes, and lifting a block, for someone who may.
+        email_blocks_action: Option<String>,
         index: String,
     }
 
@@ -416,11 +418,12 @@ pub(crate) mod pages {
     ) -> laravel::Result<Page> {
         let id = contact.id;
         let may = |ability| user.may(ability);
-        let (may_update, may_delete, may_merge, may_export) = (
+        let (may_update, may_delete, may_merge, may_export, may_block) = (
             may(ContactAbility::Update).await?,
             may(ContactAbility::Delete).await?,
             may(ContactAbility::Merge).await?,
             may(ContactAbility::Export).await?,
+            may(ContactAbility::Block).await?,
         );
         let merge_with = |from: Option<ContactId>| -> laravel::Result<Option<String>> {
             if !may_merge {
@@ -465,6 +468,11 @@ pub(crate) mod pages {
             },
             merge: merge_with(None)?,
             export: if may_export { Some(Exports::of::<U>(id)?) } else { None },
+            email_blocks_action: if may_block {
+                Some(route!(crate::http::email_blocks::store::<U>, id)?)
+            } else {
+                None
+            },
             index: route!(index::<U>)?,
         };
         Ok(page.render())

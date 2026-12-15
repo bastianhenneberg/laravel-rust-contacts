@@ -16,7 +16,7 @@ use laravel::validation::InvalidInput;
 use serde::{Serialize, Serializer};
 
 use crate::messages::EXPORT_TOO_LARGE;
-use crate::{Contact, ContactAddress, ContactEmail, ContactKind, ContactPhone, ParseError, PersonalText};
+use crate::{Contact, ContactAddress, ContactEmail, ContactKind, ContactPhone, ContactUrl, ParseError, PersonalText};
 
 /// The format of an export: vCard 4.0 (RFC 6350) or JSContact (RFC 9553).
 ///
@@ -335,6 +335,7 @@ impl Held {
             .load((
                 Contact::emails.query(|emails| emails.order_by(ContactEmail::position)),
                 Contact::phones.query(|phones| phones.order_by(ContactPhone::position)),
+                Contact::urls.query(|urls| urls.order_by(ContactUrl::position)),
                 Contact::addresses.query(|addresses| addresses.order_by(ContactAddress::position)),
             ))
             .await?;

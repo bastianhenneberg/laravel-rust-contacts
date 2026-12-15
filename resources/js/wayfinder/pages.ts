@@ -118,9 +118,17 @@ vcard: string,
 jscontact: string, };
 
 /**
- * What a contact's form holds: its kind, names, lists and note.
+ * What a contact's form holds: its kind, names, a person's birthday and job title, lists and note.
  */
-export type ContactsFields = { kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, addresses: Array<ContactsAddress>, };
+export type ContactsFields = { kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, 
+/**
+ * In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+ */
+birthday: ContactsText | null, job_title: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, 
+/**
+ * The web addresses as the address book read them: only `http` and `https`, which a page may link to.
+ */
+urls: Array<ContactsText>, addresses: Array<ContactsAddress>, };
 
 /**
  * Whether a contact is a person or an organization, such as a company, an association or an authority.
@@ -165,12 +173,24 @@ href: string, };
 /**
  * One of the two contacts of a merge.
  */
-export type ContactsMergeSide = { id: number, display_name: ContactsText, version: number, href: string, kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, addresses: Array<ContactsAddress>, };
+export type ContactsMergeSide = { id: number, display_name: ContactsText, version: number, href: string, kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, 
+/**
+ * In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+ */
+birthday: ContactsText | null, job_title: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, 
+/**
+ * The web addresses as the address book read them: only `http` and `https`, which a page may link to.
+ */
+urls: Array<ContactsText>, addresses: Array<ContactsAddress>, };
 
 /**
  * The contact two contacts become when merged, as [`merge`](crate::merge) writes it.
  */
-export type ContactsMerged = { display_name: ContactsText, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, addresses: Array<ContactsAddress>, };
+export type ContactsMerged = { display_name: ContactsText, 
+/**
+ * In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+ */
+birthday: ContactsText | null, job_title: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, urls: Array<ContactsText>, addresses: Array<ContactsAddress>, };
 
 /**
  * The links to the pages of a list, and where it stands.
@@ -236,7 +256,15 @@ affiliations: Array<ContactsAffiliation>,
 /**
  * How many people an organization has in all; for a person, how many organizations.
  */
-affiliation_count: number, kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, addresses: Array<ContactsAddress>, };
+affiliation_count: number, kind: ContactsKind, given_name: ContactsText | null, family_name: ContactsText | null, name: ContactsText | null, 
+/**
+ * In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+ */
+birthday: ContactsText | null, job_title: ContactsText | null, note: ContactsText | null, emails: Array<ContactsEmail>, phones: Array<ContactsPhone>, 
+/**
+ * The web addresses as the address book read them: only `http` and `https`, which a page may link to.
+ */
+urls: Array<ContactsText>, addresses: Array<ContactsAddress>, };
 
 /**
  * Text about a person or an organization as it was written: a name, a note, a line of a postal address.
@@ -324,6 +352,8 @@ export type VendorContactsShow = {
     merge: string | null;
     /** Its export in each format, for someone who may. */
     export: ContactsExports | null;
+    /** Where blocking mail to one of its addresses goes, and lifting a block, for someone who may. */
+    email_blocks_action: string | null;
     index: string;
 };
 

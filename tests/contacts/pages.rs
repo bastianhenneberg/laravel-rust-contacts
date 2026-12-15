@@ -582,3 +582,69 @@ async fn the_command_names_the_missing_shadcn_components_and_writes_nothing(app:
     assert!(!js.join("pages/vendor/contacts").exists());
     Ok(())
 }
+
+#[laravel::test(app = common::create_app)]
+async fn an_address_blocked_in_the_browser_leads_back_with_a_toast(app: Application) -> laravel::Result<()> {
+    let lovelace = added(ada()).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Block]).await?;
+    let page = format!("/crm/contacts/{}", lovelace.id);
+    let blocks = format!("{page}/email-blocks");
+
+    from_page(
+        app.post(&blocks),
+        &user,
+        &page,
+        json!({ "address": "bob@example.com", "reason": "bounce" }),
+    )
+    .await
+    .assert_redirect_back_with_errors(&["address"]);
+    from_page(
+        app.post(&blocks),
+        &user,
+        &page,
+        json!({ "address": "ada@example.com", "reason": "bounce" }),
+    )
+    .follow_redirects()
+    .await
+    .assert_inertia()
+    .component("vendor/contacts/Show")
+    .url(&page)
+    .flash(
+        "toast",
+        json!({ "type": "success", "message": "contacts.toasts.blocked" }),
+    )
+    .equals("email_blocks.0.reason", json!("bounce"))
+    .equals("email_blocks_action", url(&blocks));
+    assert_eq!(count("contact_email_blocks").await?, 1);
+
+    from_page(
+        app.delete(&blocks),
+        &user,
+        &page,
+        json!({ "address": "ada@example.com" }),
+    )
+    .follow_redirects()
+    .await
+    .assert_inertia()
+    .url(&page)
+    .flash(
+        "toast",
+        json!({ "type": "success", "message": "contacts.toasts.unblocked" }),
+    );
+    assert_eq!(count("contact_email_blocks").await?, 0);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn only_who_may_block_is_offered_to_block(app: Application) -> laravel::Result<()> {
+    let lovelace = added(ada()).await?;
+    let reader = User::may_do(&[ContactAbility::View]).await?;
+
+    app.get(format!("/crm/contacts/{}", lovelace.id))
+        .acting_as(&reader)
+        .header("x-inertia", "true")
+        .await
+        .assert_inertia()
+        .equals("email_blocks_action", Value::Null);
+    Ok(())
+}

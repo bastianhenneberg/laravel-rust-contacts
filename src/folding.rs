@@ -1,16 +1,24 @@
 //! Text folded into the form a contact is sorted and found by.
 
+use icu_properties::CodePointSetData;
+use icu_properties::props::DefaultIgnorableCodePoint;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-/// The text in lowercase, without accents, with `ß` as `ss`, and with every character that is neither a letter, a
-/// digit nor one of `@`, `.`, `-` and `+` as a space: `Müller-Lüdenscheidt` and `muller-ludenscheidt` fold alike.
+/// The text in lowercase, without accents, with `ß` as `ss`, without the characters that show nothing on their own
+/// (Unicode's default ignorable code points, such as the zero width joiner), and with every other character that is
+/// neither a letter, a digit nor one of `@`, `.`, `-` and `+` as a space: `Müller-Lüdenscheidt` and
+/// `muller-ludenscheidt` fold alike, and so do `Ada` and `Ada` with a joiner in it.
 ///
 /// The folded text holds none of the characters a `like` or `glob` pattern gives a meaning (`%`, `_`, `\`, `*`, `?`,
 /// `[`), so a folded word may stand in a pattern as it is.
 pub(crate) fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
-    for character in text.nfkd().filter(|character| !is_combining_mark(*character)) {
+    let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    for character in text
+        .nfkd()
+        .filter(|character| !is_combining_mark(*character) && !ignorable.contains(*character))
+    {
         if character.is_alphanumeric() || matches!(character, '@' | '.' | '-' | '+') {
             match character {
                 'ß' | 'ẞ' => folded.push_str("ss"),
@@ -63,6 +71,12 @@ pub(crate) fn words(text: &str, count: usize, length: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_joiner_folds_away_instead_of_parting_the_word() {
+        assert_eq!(fold("A\u{200D}da Love\u{200C}lace"), "ada lovelace");
+        assert_eq!(fold("Ada\u{FE0F}"), "ada");
+    }
 
     #[test]
     fn case_accents_and_sharp_s_fold_away() {

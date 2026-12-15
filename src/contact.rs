@@ -9,7 +9,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Affiliation, ContactAddress, ContactEmail, ContactKind, ContactPhone, PersonalText};
+use crate::{Affiliation, Birthday, ContactAddress, ContactEmail, ContactKind, ContactPhone, ContactUrl, PersonalText};
 
 /// The key of a contact, which an application stores where it points at one (`customers.contact_id`).
 ///
@@ -50,11 +50,12 @@ impl fmt::Display for ContactId {
 /// A person or an organization in the address book.
 ///
 /// Read it through [`find`](crate::find), [`find_many`](crate::find_many), [`search`](crate::search) or
-/// [`with_email`](crate::with_email), which load its email addresses, phone numbers and postal addresses, each in
-/// the order the contact prefers. Change it only through [`create`](crate::create), [`update`](crate::update) and
-/// [`delete`](crate::delete), its places at organizations only through [`affiliate`](crate::affiliate) and
-/// [`unaffiliate`](crate::unaffiliate), and merge it through [`merge`](crate::merge): they keep its version, its
-/// folded name and its search words in step, and tell the application what changed.
+/// [`with_email`](crate::with_email), which load its email addresses, phone numbers, web addresses and postal
+/// addresses, each in the order the contact prefers. Change it only through [`create`](crate::create),
+/// [`update`](crate::update) and [`delete`](crate::delete), its places at organizations only through
+/// [`affiliate`](crate::affiliate) and [`unaffiliate`](crate::unaffiliate), and merge it through
+/// [`merge`](crate::merge): they keep its version, its folded name and its search words in step, and tell the
+/// application what changed.
 #[model(table = "contacts")]
 #[derive(PartialEq)]
 #[non_exhaustive]
@@ -74,6 +75,11 @@ pub struct Contact {
     /// The name the contact is shown with: an organization's name, a person's given and family name, or, for a person
     /// without either, the first email address.
     pub display_name: PersonalText,
+    /// A person's birthday.
+    pub birthday: Option<Birthday>,
+    /// A person's job title, such as "Head of Purchasing"; what they do at an organization is their place's
+    /// [`function`](crate::Affiliation::function).
+    pub job_title: Option<PersonalText>,
     /// A note about the contact.
     pub note: Option<PersonalText>,
     /// Counts the contact's changes. A change names the version it was made on, and is refused when the contact has
@@ -89,6 +95,9 @@ pub struct Contact {
     /// The phone numbers, the first the one to call.
     #[has_many]
     pub phones: HasMany<ContactPhone>,
+    /// The web addresses, the first its website.
+    #[has_many]
+    pub urls: HasMany<ContactUrl>,
     /// The postal addresses; the first of a kind is the one used for it.
     #[has_many]
     pub addresses: HasMany<ContactAddress>,

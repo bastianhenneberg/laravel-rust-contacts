@@ -1,10 +1,11 @@
-//! A contact's email addresses, phone numbers and postal addresses, each list in the order the contact prefers.
+//! A contact's email addresses, phone numbers, web addresses and postal addresses, each list in the order the contact
+//! prefers.
 
 use laravel::Enum;
 use laravel::model::model;
 use serde::{Deserialize, Serialize};
 
-use crate::{ContactId, CountryCode, EmailAddress, PersonalText, PhoneNumber};
+use crate::{ContactId, CountryCode, EmailAddress, PersonalText, PhoneNumber, WebAddress};
 
 /// What an email address is for, as vCard's `TYPE` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
@@ -93,6 +94,22 @@ pub struct ContactPhone {
     /// What the number is for.
     pub kind: PhoneKind,
     /// Where it stands in the contact's list, from 0: the first is the one to call.
+    pub position: i16,
+}
+
+/// One of a contact's web addresses.
+#[model(table = "contact_urls")]
+#[derive(PartialEq)]
+#[non_exhaustive]
+pub struct ContactUrl {
+    /// The row's key, which changes with every [`update`](crate::update) of the contact, as the entries are written
+    /// anew: point at the contact, not at an entry.
+    pub id: i64,
+    /// The contact it belongs to.
+    pub contact_id: ContactId,
+    /// The address.
+    pub url: WebAddress,
+    /// Where it stands in the contact's list, from 0: the first is the contact's website.
     pub position: i16,
 }
 

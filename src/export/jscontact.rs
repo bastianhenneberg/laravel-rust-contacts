@@ -30,8 +30,10 @@ fn card(held: &Held) -> Value {
     set("name", name(held));
     set("emails", emails(held));
     set("phones", phones(held));
+    set("links", links(held));
     set("addresses", addresses(held));
     if held.is_person() {
+        set("anniversaries", anniversaries(held));
         set("organizations", organizations(held));
         set("titles", titles(held));
     }
@@ -118,9 +120,37 @@ fn organizations(held: &Held) -> Value {
     numbered("org", organizations)
 }
 
-/// A person's function at each organization, as a role there.
+/// The web addresses, each with its preference.
+fn links(held: &Held) -> Value {
+    let links = held
+        .contact
+        .urls
+        .iter()
+        .enumerate()
+        .map(|(at, url)| json!({ "uri": url.url.as_str(), "pref": at + 1 }));
+    numbered("link", links)
+}
+
+/// A person's birthday, a date without its year when the year isn't known (RFC 9553, section 2.8.1).
+fn anniversaries(held: &Held) -> Value {
+    let Some(birthday) = held.contact.birthday else {
+        return json!({});
+    };
+    let mut date = json!({ "@type": "PartialDate", "month": birthday.month(), "day": birthday.day() });
+    if let Some(year) = birthday.year() {
+        date["year"] = json!(year);
+    }
+    json!({ "birthday": { "kind": "birth", "date": date } })
+}
+
+/// A person's job title, and their function at each organization as a role there.
 fn titles(held: &Held) -> Value {
-    let titles = held
+    let job_title = held
+        .contact
+        .job_title
+        .as_ref()
+        .map(|job_title| ("title".to_owned(), json!({ "kind": "title", "name": job_title })));
+    let roles = held
         .affiliations
         .iter()
         .zip(&held.groups.affiliations)
@@ -130,7 +160,7 @@ fn titles(held: &Held) -> Value {
             let title = json!({ "kind": "role", "name": function, "organizationId": format!("org{}", at + 1) });
             Some((format!("title{}", at + 1), grouped(title, Some(*group))))
         });
-    Value::Object(titles.collect())
+    Value::Object(job_title.into_iter().chain(roles).collect())
 }
 
 /// A person's organizations, an organization's people as its contacts, and the contacts merged into this one as the

@@ -7,7 +7,14 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { type ContactsAddress, type ContactsEmail, type ContactsPhone, type PageProps } from '@/wayfinder/pages';
 
-import { ConfirmDialog, countryName, PageHeader, Section, StaleNotice } from '../../../vendor/contacts/frame';
+import {
+    birthdayText,
+    ConfirmDialog,
+    countryName,
+    PageHeader,
+    Section,
+    StaleNotice,
+} from '../../../vendor/contacts/frame';
 import { useTranslation } from '../../../vendor/contacts/i18n';
 
 export default function Merge({
@@ -148,21 +155,30 @@ function Finder({ search, from, children }: { search: string; from: number | nul
 /** What a contact holds, as the merge compares it. */
 function Summary({
     title,
+    job_title,
+    birthday,
     emails,
     phones,
+    urls,
     addresses,
     note,
 }: {
     title: string;
+    job_title: string | null;
+    birthday: string | null;
     emails: ContactsEmail[];
     phones: ContactsPhone[];
+    urls: string[];
     addresses: ContactsAddress[];
     note: string | null;
 }) {
     const { t, locale } = useTranslation();
     const lines = [
+        ...(job_title ? [`${t('contacts.show.job_title')}: ${job_title}`] : []),
+        ...(birthday ? [`${t('contacts.show.birthday')}: ${birthdayText(locale, birthday)}`] : []),
         ...emails.map((email) => `${email.address} (${t(`contacts.email_kinds.${email.kind}`)})`),
         ...phones.map((phone) => `${phone.display} (${t(`contacts.phone_kinds.${phone.kind}`)})`),
+        ...urls,
         ...addresses.map(
             (address) =>
                 `${[address.street, address.extended, [address.postal_code, address.locality].filter(Boolean).join(' '), countryName(locale, address.country)].filter(Boolean).join(', ')} (${address.label ?? t(`contacts.address_kinds.${address.kind}`)})`,

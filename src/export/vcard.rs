@@ -3,7 +3,7 @@
 use laravel::time::{Dates, Timestamp};
 
 use super::{Group, Held};
-use crate::{AddressKind, ContactKind, EmailKind, PhoneKind};
+use crate::{AddressKind, Contact, ContactKind, EmailKind, PhoneKind};
 
 /// How many octets a line holds at most, without its CRLF (RFC 6350, section 3.2).
 const LINE_OCTETS: usize = 75;
@@ -23,6 +23,7 @@ pub(super) fn write(held: &Held) -> String {
         let given = contact.given_name.as_deref().unwrap_or_default();
         card.line(&format!("N:{};{};;;", text(family), text(given)));
     }
+    personal_details(&mut card, contact);
 
     for (at, email) in contact.emails.iter().enumerate() {
         let kind = match email.kind {
@@ -51,6 +52,9 @@ pub(super) fn write(held: &Held) -> String {
             pref(at),
             phone.number.uri()
         ));
+    }
+    for (at, url) in contact.urls.iter().enumerate() {
+        card.line(&format!("URL{}:{}", pref(at), url.url));
     }
     for (at, address) in contact.addresses.iter().enumerate() {
         let group = held.groups.addresses[at];
@@ -135,6 +139,16 @@ impl Card {
     /// Adds the content line `line`, folded.
     fn line(&mut self, line: &str) {
         fold(line, &mut self.text);
+    }
+}
+
+/// A person's birthday, in vCard's basic form, and job title.
+fn personal_details(card: &mut Card, contact: &Contact) {
+    if let Some(birthday) = contact.birthday {
+        card.line(&format!("BDAY:{}", birthday.basic()));
+    }
+    if let Some(job_title) = &contact.job_title {
+        card.line(&format!("TITLE:{}", text(job_title)));
     }
 }
 

@@ -23,11 +23,12 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::http::contacts::{Added, kind_asked, linked, with_kind_message};
+use crate::http::email_blocks::{Blocking, Unblocking, address_of};
 use crate::http::merges::Merging;
 use crate::http::{PER_PAGE, SeenVersion, version_and_contact};
 use crate::messages::{
-    AFFILIATE_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, EXPORT_TOOL, LIST_TOOL, MERGE_TOOL, PEOPLE_TOOL,
-    SHOW_TOOL, UNAFFILIATE_TOOL, UPDATE_TOOL,
+    AFFILIATE_TOOL, BLOCK_EMAIL_TOOL, CONTACT_CHANGED, CREATE_TOOL, DELETE_TOOL, EXPORT_TOOL, LIST_TOOL, MERGE_TOOL,
+    PEOPLE_TOOL, SHOW_TOOL, UNAFFILIATE_TOOL, UNBLOCK_EMAIL_TOOL, UPDATE_TOOL,
 };
 use crate::shown;
 use crate::writing::{lock_ahead, lock_with_their_organizations};
@@ -110,10 +111,12 @@ enum Action {
     People,
     Affiliate,
     Unaffiliate,
+    BlockEmail,
+    UnblockEmail,
 }
 
 impl Action {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 12] = [
         Self::List,
         Self::Show,
         Self::Create,
@@ -124,6 +127,8 @@ impl Action {
         Self::People,
         Self::Affiliate,
         Self::Unaffiliate,
+        Self::BlockEmail,
+        Self::UnblockEmail,
     ];
 
     const fn name(self) -> &'static str {
@@ -138,6 +143,8 @@ impl Action {
             Self::People => "contacts_people",
             Self::Affiliate => "contacts_affiliate",
             Self::Unaffiliate => "contacts_unaffiliate",
+            Self::BlockEmail => "contacts_block_email",
+            Self::UnblockEmail => "contacts_unblock_email",
         }
     }
 
@@ -153,6 +160,8 @@ impl Action {
             Self::People => PEOPLE_TOOL,
             Self::Affiliate => AFFILIATE_TOOL,
             Self::Unaffiliate => UNAFFILIATE_TOOL,
+            Self::BlockEmail => BLOCK_EMAIL_TOOL,
+            Self::UnblockEmail => UNBLOCK_EMAIL_TOOL,
         }
     }
 
@@ -165,16 +174,17 @@ impl Action {
             Self::Delete => ContactAbility::Delete,
             Self::Merge => ContactAbility::Merge,
             Self::Export => ContactAbility::Export,
+            Self::BlockEmail | Self::UnblockEmail => ContactAbility::Block,
         }
     }
 
-    /// A merge removes the contact that goes into the other.
+    /// A merge removes the contact that goes into the other; lifting a block removes the block.
     const fn effect(self) -> Effect {
         match self {
             Self::List | Self::Show | Self::Export | Self::People => Effect::Reads,
             Self::Create => Effect::Creates,
-            Self::Update | Self::Affiliate => Effect::Updates,
-            Self::Delete | Self::Merge | Self::Unaffiliate => Effect::Deletes,
+            Self::Update | Self::Affiliate | Self::BlockEmail => Effect::Updates,
+            Self::Delete | Self::Merge | Self::Unaffiliate | Self::UnblockEmail => Effect::Deletes,
         }
     }
 
@@ -183,6 +193,7 @@ impl Action {
         let version = json!({ "type": "integer", "description": "the contact's `version` as it was read" });
         let page = json!({ "type": "integer", "minimum": 1 });
         let person = json!({ "type": "integer", "minimum": 1, "description": "the person's key" });
+        let address = json!({ "type": "string", "description": "one of the contact's email addresses, in any case" });
         match self {
             Self::List => object(
                 [
@@ -245,6 +256,23 @@ impl Action {
                 &["id", "person"],
             ),
             Self::Unaffiliate => object([("id", id), ("person", person)], &["id", "person"]),
+            Self::BlockEmail => object(
+                [
+                    ("id", id),
+                    ("address", address),
+                    (
+                        "reason",
+                        json!({
+                            "type": "string",
+                            "enum": ["bounce", "complaint", "sending_failure", "other"],
+                            "description": "why: a hard bounce, a complaint or objection, sending failed again and \
+                                again, or another reason",
+                        }),
+                    ),
+                ],
+                &["id", "address", "reason"],
+            ),
+            Self::UnblockEmail => object([("id", id), ("address", address)], &["id", "address"]),
         }
     }
 
@@ -338,6 +366,10 @@ impl Action {
                 let sections = user.export_sections(contact.id).await?;
                 answer(&crate::export(contact, format, crate::ExportedBy::User, sections).await?)
             }
+            Self::Affiliate => affiliating(input).await,
+            Self::Unaffiliate => unaffiliating(input).await,
+            Self::BlockEmail => blocking(input).await,
+            Self::UnblockEmail => unblocking(input).await,
             Self::People => {
                 let organization = existing(input.clone()).await?;
                 let paging: Paging = arguments(input).await?;
@@ -347,28 +379,54 @@ impl Action {
                     .await?;
                 answer(&Numbered::of(people))
             }
-            Self::Affiliate => {
-                let read = async {
-                    let organization = key(input.clone()).await?;
-                    let PersonKey { person } = arguments(input.clone()).await?;
-                    let written: WrittenAffiliation = arguments(input.clone()).await?;
-                    Ok((organization, ContactId::new(person.unwrap_or_default()), written))
-                };
-                let (organization, person, written) = found_first(read.await, &input, &["id", "person"]).await?;
-                answer(&crate::affiliate(person, organization, written).await?)
-            }
-            Self::Unaffiliate => {
-                let read = async {
-                    let organization = key(input.clone()).await?;
-                    let PersonKey { person } = arguments(input.clone()).await?;
-                    Ok((organization, ContactId::new(person.unwrap_or_default())))
-                };
-                let (organization, person) = found_first(read.await, &input, &["id", "person"]).await?;
-                crate::unaffiliate(person, organization).await?;
-                answer(&json!({ "removed": { "person": person, "organization": organization } }))
-            }
         }
     }
+}
+
+/// Places a person at an organization, the arguments read once both are locked and the rights checked.
+async fn affiliating(input: Value) -> laravel::Result<Value> {
+    let read = async {
+        let organization = key(input.clone()).await?;
+        let PersonKey { person } = arguments(input.clone()).await?;
+        let written: WrittenAffiliation = arguments(input.clone()).await?;
+        Ok((organization, ContactId::new(person.unwrap_or_default()), written))
+    };
+    let (organization, person, written) = found_first(read.await, &input, &["id", "person"]).await?;
+    answer(&crate::affiliate(person, organization, written).await?)
+}
+
+/// Removes a person from an organization, the arguments read once both are locked and the rights checked.
+async fn unaffiliating(input: Value) -> laravel::Result<Value> {
+    let read = async {
+        let organization = key(input.clone()).await?;
+        let PersonKey { person } = arguments(input.clone()).await?;
+        Ok((organization, ContactId::new(person.unwrap_or_default())))
+    };
+    let (organization, person) = found_first(read.await, &input, &["id", "person"]).await?;
+    crate::unaffiliate(person, organization).await?;
+    answer(&json!({ "removed": { "person": person, "organization": organization } }))
+}
+
+/// Blocks an address of a contact, the arguments read once it is locked and the rights checked.
+async fn blocking(input: Value) -> laravel::Result<Value> {
+    let read = async {
+        let id = key(input.clone()).await?;
+        let Blocking { address, reason } = arguments(input.clone()).await?;
+        Ok((id, address_of(&address)?, reason))
+    };
+    let (id, address, reason) = found_first(read.await, &input, &["id"]).await?;
+    answer(&crate::block_email_of(id, &address, reason).await?)
+}
+
+/// Lifts the block of an address of a contact, the arguments read once it is locked and the rights checked.
+async fn unblocking(input: Value) -> laravel::Result<Value> {
+    let read = async {
+        let id = key(input.clone()).await?;
+        let Unblocking { address } = arguments(input.clone()).await?;
+        Ok((id, address_of(&address)?))
+    };
+    let (id, address) = found_first(read.await, &input, &["id"]).await?;
+    answer(&json!({ "unblocked": crate::unblock_email_of(id, &address).await? }))
 }
 
 struct ContactsTool<H: McpHolder> {
@@ -586,6 +644,14 @@ fn contact_schema(more: Map<String, Value>) -> Map<String, Value> {
         ("family_name".to_owned(), text(120)),
         ("name".to_owned(), text(200)),
         (
+            "birthday".to_owned(),
+            json!({
+                "type": ["string", "null"],
+                "description": "a person's birthday, as 1985-04-12, or as --04-12 without the year",
+            }),
+        ),
+        ("job_title".to_owned(), text(120)),
+        (
             "emails".to_owned(),
             list(
                 json!({
@@ -607,6 +673,14 @@ fn contact_schema(more: Map<String, Value>) -> Map<String, Value> {
                 }),
                 &["number", "kind"],
             ),
+        ),
+        (
+            "urls".to_owned(),
+            json!({
+                "type": "array",
+                "maxItems": 20,
+                "items": { "type": "string", "description": "an https:// or http:// address, the first the website" },
+            }),
         ),
         (
             "addresses".to_owned(),
@@ -634,7 +708,7 @@ mod tests {
     use serde_json::Value;
 
     use super::Action;
-    use crate::{AddressKind, ContactKind, EmailKind, PhoneKind};
+    use crate::{AddressKind, BlockReason, ContactKind, EmailKind, PhoneKind};
 
     /// The values a schema offers at `pointer`.
     fn offered(action: Action, pointer: &str) -> Vec<String> {
@@ -693,6 +767,17 @@ mod tests {
             assert!(
                 offered(Action::Create, "/properties/addresses/items/properties/kind/enum").contains(&written(kind))
             );
+        }
+        for reason in [
+            BlockReason::Bounce,
+            BlockReason::Complaint,
+            BlockReason::SendingFailure,
+            BlockReason::Other,
+        ] {
+            match reason {
+                BlockReason::Bounce | BlockReason::Complaint | BlockReason::SendingFailure | BlockReason::Other => {}
+            }
+            assert!(offered(Action::BlockEmail, "/properties/reason/enum").contains(&written(reason)));
         }
     }
 

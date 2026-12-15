@@ -26,7 +26,7 @@ async fn many_contacts_take_one_query_per_table(_app: Application) -> laravel::R
     let found = find_many(&ids).await?;
 
     assert_eq!(found.len(), 20);
-    assert_eq!(statements.lock().unwrap().len(), 7);
+    assert_eq!(statements.lock().unwrap().len(), 8);
     Ok(())
 }
 
@@ -41,7 +41,7 @@ async fn a_page_of_a_search_takes_a_count_and_one_query_per_table(_app: Applicat
 
     assert_eq!(page.items().len(), 10);
     let statements = statements.lock().unwrap();
-    assert_eq!(statements.len(), 8, "{statements:#?}");
+    assert_eq!(statements.len(), 9, "{statements:#?}");
     let listing = statements.iter().find(|(_, sql)| sql.contains("limit")).unwrap();
     assert!(listing.1.contains("order by"), "{}", listing.1);
     let order = &listing.1[listing.1.find("order by").unwrap()..];
@@ -173,10 +173,10 @@ async fn a_removal_from_an_organization_locks_both_contacts_before_it_reads_or_w
 
 /// The statements of a merge of two contacts with two email addresses, two phone numbers and a postal address each,
 /// without SQLite's write for its lock and the two reads of the organizations outside the transaction: begin, two
-/// locks, both contacts with five lists and a count of people each, the contact, its three lists deleted and written
+/// locks, both contacts with six lists and a count of people each, the contact, its four lists deleted and written
 /// anew, its places read and locked, the trail added to and moved on, the other contact deleted, the contact read back
 /// with its lists and count, commit.
-const MERGE_STATEMENTS: usize = 36;
+const MERGE_STATEMENTS: usize = 40;
 
 #[laravel::test(app = common::create_app)]
 async fn a_merge_takes_a_fixed_number_of_statements(_app: Application) -> laravel::Result<()> {
@@ -258,8 +258,8 @@ async fn a_contact_and_an_organizations_people_take_a_fixed_number_of_queries(ap
     let shown = statements_of(&app, &user, &format!("/crm/contacts/{engines}")).await;
     let people = statements_of(&app, &user, &format!("/crm/contacts/{engines}/people")).await;
 
-    // The contact, its five lists, how many people it has, the blocks of its addresses, and the application's links.
-    assert_eq!(shown.len(), 9, "{shown:#?}");
+    // The contact, its six lists, how many people it has, the blocks of its addresses, and the application's links.
+    assert_eq!(shown.len(), 10, "{shown:#?}");
     // The contact the path names, how many people it has, and the page of them.
     assert_eq!(people.len(), 3, "{people:#?}");
     Ok(())
@@ -304,15 +304,15 @@ async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::
     .await;
 
     assert_eq!(list.len(), LIST_STATEMENTS, "{list:#?}");
-    // The contact, its five lists, how many people it has, the names of its people, the contacts that may be the same
+    // The contact, its six lists, how many people it has, the names of its people, the contacts that may be the same
     // one by its email address and by its phone number, the blocks of its addresses, and the application's links.
-    assert_eq!(shown.len(), 12, "{shown:#?}");
-    // The contact and its five lists, and how many people it has.
-    assert_eq!(edited.len(), 7, "{edited:#?}");
+    assert_eq!(shown.len(), 13, "{shown:#?}");
+    // The contact and its six lists, and how many people it has.
+    assert_eq!(edited.len(), 8, "{edited:#?}");
     // The contact that stays as on the form, and the candidates as on the list.
-    assert_eq!(finding.len(), 7 + LIST_STATEMENTS, "{finding:#?}");
+    assert_eq!(finding.len(), 8 + LIST_STATEMENTS, "{finding:#?}");
     // Both contacts together in the queries of one; the candidates leave both out, the chosen one shown as read.
-    assert_eq!(merging.len(), 7 + LIST_STATEMENTS, "{merging:#?}");
+    assert_eq!(merging.len(), 8 + LIST_STATEMENTS, "{merging:#?}");
     for statements in [&finding, &merging] {
         let candidates = statements.iter().find(|(_, sql)| sql.contains("limit")).unwrap();
         assert!(candidates.1.contains("not in"), "{}", candidates.1);

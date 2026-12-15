@@ -10,7 +10,9 @@ use laravel::pagination::Paginator;
 use crate::folding::words;
 use crate::phone::searched_numbers;
 use crate::settings::Settings;
-use crate::{Affiliation, Contact, ContactAddress, ContactEmail, ContactId, ContactKind, ContactPhone, EmailAddress};
+use crate::{
+    Affiliation, Contact, ContactAddress, ContactEmail, ContactId, ContactKind, ContactPhone, ContactUrl, EmailAddress,
+};
 
 /// How many of an organization's people a contact read comes with; [`people_at`] reads them all, a page at a time.
 pub const PEOPLE_LOADED: u64 = 50;
@@ -23,6 +25,7 @@ pub(crate) fn with_lists() -> Builder<Contact> {
         .with((
             Contact::emails.query(|emails| emails.order_by(ContactEmail::position)),
             Contact::phones.query(|phones| phones.order_by(ContactPhone::position)),
+            Contact::urls.query(|urls| urls.order_by(ContactUrl::position)),
             Contact::addresses.query(|addresses| addresses.order_by(ContactAddress::position)),
             Contact::organizations.query(|places| places.order_by(Affiliation::id)),
             Contact::people.query(|people| in_their_order(people).limit(PEOPLE_LOADED)),

@@ -136,7 +136,7 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
 
         let row = contact_row(&checked).set("version", col("version") + 1);
         db::table("contacts").filter(col("id").eq(id)).update(row).await?;
-        for table in ["contact_emails", "contact_phones", "contact_addresses"] {
+        for table in ["contact_emails", "contact_phones", "contact_urls", "contact_addresses"] {
             db::table(table).filter(col("contact_id").eq(id)).delete().await?;
         }
         insert_channels(id, &checked).await?;
@@ -331,7 +331,7 @@ async fn lock_in_order(mut ids: Vec<ContactId>) -> laravel::Result<Vec<ContactId
 /// Takes SQLite's lock for the contact `id`'s change. SQLite has no row locks and ignores `for update`, and a
 /// transaction that reads first and writes later is canceled when another wrote in between. A write that changes
 /// nothing takes the database's lock first, waiting for it as long as the busy timeout allows.
-async fn lock_on_sqlite(id: ContactId) -> laravel::Result<()> {
+pub(crate) async fn lock_on_sqlite(id: ContactId) -> laravel::Result<()> {
     if db::default_connection()?.driver() == Driver::Sqlite {
         db::table("contacts")
             .filter(col("id").eq(id))
@@ -348,6 +348,8 @@ pub(crate) fn contact_row(checked: &Checked) -> Values {
         given_name: checked.given_name.as_deref(),
         family_name: checked.family_name.as_deref(),
         name: checked.name.as_deref(),
+        birthday: checked.birthday,
+        job_title: checked.job_title.as_deref(),
         display_name: checked.display_name.as_str(),
         sort_key: checked.sort_key.as_str(),
         search_text: checked.search_text.as_str(),
@@ -386,6 +388,18 @@ pub(crate) async fn insert_channels(id: ContactId, checked: &Checked) -> laravel
             }
         })
         .collect();
+    let urls: Vec<Values> = checked
+        .urls
+        .iter()
+        .zip(0_i16..)
+        .map(|(url, position)| {
+            values! {
+                contact_id: id,
+                url: url,
+                position: position,
+            }
+        })
+        .collect();
     let addresses: Vec<Values> = checked
         .addresses
         .iter()
@@ -409,6 +423,7 @@ pub(crate) async fn insert_channels(id: ContactId, checked: &Checked) -> laravel
     for (table, rows) in [
         ("contact_emails", emails),
         ("contact_phones", phones),
+        ("contact_urls", urls),
         ("contact_addresses", addresses),
     ] {
         if !rows.is_empty() {

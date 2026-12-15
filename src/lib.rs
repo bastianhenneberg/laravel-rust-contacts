@@ -14,6 +14,8 @@
 //! - [`EmailAddress`]: accepted as the framework's `email` rule accepts it, with its domain in one form.
 //! - [`PhoneNumber`]: in E.164 form for finding it and in international form for showing it.
 //! - [`CountryCode`]: a code of ISO 3166-1, such as `DE`.
+//! - [`Birthday`]: a day of a month as vCard's `BDAY` holds it, with the year when it is known.
+//! - [`WebAddress`]: an `http` or `https` URL, as browsers parse it.
 //!
 //! ```
 //! use laravel_rust_contacts::{CountryCode, EmailAddress, PhoneNumber};
@@ -37,6 +39,7 @@
 )]
 
 mod affiliation;
+mod birthday;
 mod blocks;
 mod channels;
 mod columns;
@@ -66,6 +69,7 @@ mod text;
 #[cfg(feature = "ui")]
 mod ui;
 mod user;
+mod web;
 mod writing;
 mod written;
 
@@ -74,17 +78,19 @@ use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
 
 pub use affiliation::{Affiliation, WrittenAffiliation, affiliate, unaffiliate};
+pub use birthday::Birthday;
 pub use blocks::{
-    BlockReason, EmailBlock, block_email, block_emails, blocks_among, blocks_of, deliverable_emails, is_blocked,
+    BlockReason, EmailBlock, block_email, block_email_of, block_emails, blocks_among, blocks_of, deliverable_emails,
+    is_blocked, unblock_email_of,
 };
-pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, EmailKind, PhoneKind};
+pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, ContactUrl, EmailKind, PhoneKind};
 pub use contact::{Contact, ContactId, Seen};
 pub use country::CountryCode;
 pub use email::EmailAddress;
 pub use error::ParseError;
 pub use events::{
     AffiliationChanged, ContactCreated, ContactDeleted, ContactUpdated, ContactsMerged, DeletingContact,
-    DeletionRefused, MergeRefused, MergingContacts,
+    DeletionRefused, EmailBlocked, EmailUnblocked, MergeRefused, MergingContacts,
 };
 pub use export::{ContactExported, ExportFormat, ExportSection, Exported, ExportedBy, PEOPLE_EXPORTED, export};
 pub use http::PER_PAGE;
@@ -92,12 +98,14 @@ pub use kind::ContactKind;
 pub use menu::{MenuItem, contact_url, menu};
 pub use merging::merge;
 pub use messages::{
-    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN,
-    EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_LISTED_TWICE, EXPORT_FORMAT_UNKNOWN, EXPORT_TOO_LARGE,
-    KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
-    NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
-    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE,
-    PHONE_NUMBER_WITHOUT_COUNTRY, TEXT_CONTROL_CHARACTER,
+    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_INVALID,
+    CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_INVALID,
+    EMAIL_ADDRESS_LISTED_TWICE, EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED, EXPORT_FORMAT_UNKNOWN,
+    EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
+    NAME_INVISIBLE_CHARACTER, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
+    ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
+    PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PHONE_NUMBER_WITHOUT_COUNTRY,
+    TEXT_CONTROL_CHARACTER, WEB_ADDRESS_INVALID, WEB_ADDRESS_LISTED_TWICE,
 };
 pub use personal::PersonalText;
 pub use phone::PhoneNumber;
@@ -107,6 +115,7 @@ pub use switch::address_book;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 pub use user::{ContactAbility, ContactLink, ContactsMessage, ContactsUser};
+pub use web::WebAddress;
 pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
 pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 
@@ -129,6 +138,8 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// | `GET` | `/contacts/{contact}/merges/create` | `View` and `Merge` | finding the contact to merge, by `search`, and both side by side with `from` | — |
 /// | `POST` | `/contacts/{contact}/merges` | `View` and `Merge` | to the merged contact's page | the contact after `from` went into it |
 /// | `GET` | `/contacts/{contact}/export` | `View` and `Export` | the file | the file: the contact with everything the address book holds about it and [`ContactsUser::export_sections`], as vCard (`format=vcard`, the default) or JSContact (`format=jscontact`, else `422`); see [`export`] |
+/// | `POST` | `/contacts/{contact}/email-blocks` | `View` and `Block` | to the contact's page | `201` with the block of the `address` the contact lists, for the `reason` the body names; see [`block_email_of`] |
+/// | `DELETE` | `/contacts/{contact}/email-blocks` | `View` and `Block` | to the contact's page | `204` after lifting the block of the `address` the body names; see [`unblock_email_of`] |
 /// | `GET` | `/contacts/{contact}/people` | `View` | — | a page of an organization's people |
 /// | `PUT` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | the person's place at the organization |
 /// | `DELETE` | `/contacts/{contact}/people/{person}` | `View` and `Update` | — | `204` |
@@ -152,8 +163,8 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// });
 /// ```
 pub fn routes<U: ContactsUser>(route: &mut Router) {
-    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
-    use http::{Allows, contacts, exports, merges, people};
+    use ContactAbility::{Block, Create, Delete, Export, Merge, Update, View};
+    use http::{Allows, contacts, email_blocks, exports, merges, people};
 
     route
         .prefix("/contacts")
@@ -189,6 +200,12 @@ pub fn routes<U: ContactsUser>(route: &mut Router) {
             route
                 .get("/{contact}/export", exports::show::<U>)
                 .middleware(Allows::<U>::to(Export));
+            route
+                .post("/{contact}/email-blocks", email_blocks::store::<U>)
+                .middleware(Allows::<U>::to(Block));
+            route
+                .delete("/{contact}/email-blocks", email_blocks::destroy::<U>)
+                .middleware(Allows::<U>::to(Block));
             route.get("/{contact}/people", people::index);
             route
                 .put("/{contact}/people/{person}", people::update)

@@ -5,6 +5,7 @@
 //! input they send.
 
 pub(crate) mod contacts;
+pub(crate) mod email_blocks;
 pub(crate) mod exports;
 pub(crate) mod merges;
 pub(crate) mod people;
@@ -101,6 +102,8 @@ pub(crate) enum Toast {
     Saved,
     Deleted,
     Merged,
+    Blocked,
+    Unblocked,
 }
 
 /// A toast as the pages get it under `flash.toast`, as the application's other toasts.
@@ -129,6 +132,8 @@ impl Toast {
             Self::Saved => "contacts.toasts.saved",
             Self::Deleted => "contacts.toasts.deleted",
             Self::Merged => "contacts.toasts.merged",
+            Self::Blocked => "contacts.toasts.blocked",
+            Self::Unblocked => "contacts.toasts.unblocked",
         };
         laravel::inertia::flash(
             "toast",

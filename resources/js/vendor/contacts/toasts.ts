@@ -5,6 +5,8 @@ const en = {
     'contacts.toasts.saved': 'Contact saved.',
     'contacts.toasts.deleted': 'Contact deleted.',
     'contacts.toasts.merged': 'Contacts merged.',
+    'contacts.toasts.blocked': 'No mail goes to this address any more.',
+    'contacts.toasts.unblocked': 'Mail goes to this address again.',
     'contacts.toasts.refused': ':reason',
 };
 
@@ -15,6 +17,8 @@ const de: Record<ToastKey, string> = {
     'contacts.toasts.saved': 'Kontakt gespeichert.',
     'contacts.toasts.deleted': 'Kontakt gelöscht.',
     'contacts.toasts.merged': 'Kontakte zusammengeführt.',
+    'contacts.toasts.blocked': 'An diese Adresse geht keine Mail mehr.',
+    'contacts.toasts.unblocked': 'An diese Adresse geht wieder Mail.',
     'contacts.toasts.refused': ':reason',
 };
 

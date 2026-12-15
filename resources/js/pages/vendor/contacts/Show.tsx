@@ -12,9 +12,25 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { type ContactsAddress, type ContactsEmailBlock, type ContactsExports, type PageProps } from '@/wayfinder/pages';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+    type ContactsAddress,
+    type ContactsBlockReason,
+    type ContactsEmailBlock,
+    type ContactsExports,
+    type PageProps,
+} from '@/wayfinder/pages';
 
-import { ConfirmDialog, countryName, PageHeader, Section, StaleNotice } from '../../../vendor/contacts/frame';
+import {
+    birthdayText,
+    ConfirmDialog,
+    countryName,
+    isWebPage,
+    PageHeader,
+    Section,
+    StaleNotice,
+} from '../../../vendor/contacts/frame';
 import { useTranslation } from '../../../vendor/contacts/i18n';
 
 export default function Show({
@@ -26,6 +42,7 @@ export default function Show({
     destroy,
     merge,
     export: exports,
+    email_blocks_action,
     index,
 }: PageProps<'vendor/contacts/Show'>) {
     const { t, locale } = useTranslation();
@@ -40,6 +57,7 @@ export default function Show({
                 description={
                     <span className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline">{t(`contacts.kinds.${contact.kind}`)}</Badge>
+                        {contact.job_title && <span className="wrap-anywhere">{contact.job_title}</span>}
                         <Link href={index} className="underline-offset-4 hover:underline">
                             {t('contacts.show.back')}
                         </Link>
@@ -128,6 +146,12 @@ export default function Show({
                                             {email.address}
                                         </a>
                                         {block && <Blocked block={block} />}
+                                        {email_blocks_action &&
+                                            (block ? (
+                                                <UnblockButton action={email_blocks_action} address={email.address} />
+                                            ) : (
+                                                <BlockButton action={email_blocks_action} address={email.address} />
+                                            ))}
                                     </span>
                                 ),
                             };
@@ -151,6 +175,52 @@ export default function Show({
                         }))}
                     />
                 </Section>
+                <Section title={t('contacts.show.urls')}>
+                    <List
+                        items={contact.urls.map((url, at) => ({
+                            key: String(at),
+                            kind: at === 0 ? t('contacts.show.website') : '',
+                            value: isWebPage(url) ? (
+                                <a
+                                    href={url}
+                                    target="_blank"
+                                    rel="noopener noreferrer nofollow"
+                                    className="wrap-anywhere underline-offset-4 hover:underline"
+                                >
+                                    {url}
+                                </a>
+                            ) : (
+                                <span className="wrap-anywhere">{url}</span>
+                            ),
+                        }))}
+                    />
+                </Section>
+                {isPerson && (
+                    <Section title={t('contacts.show.person')}>
+                        <List
+                            items={[
+                                ...(contact.birthday
+                                    ? [
+                                          {
+                                              key: 'birthday',
+                                              kind: t('contacts.show.birthday'),
+                                              value: birthdayText(locale, contact.birthday),
+                                          },
+                                      ]
+                                    : []),
+                                ...(contact.job_title
+                                    ? [
+                                          {
+                                              key: 'job_title',
+                                              kind: t('contacts.show.job_title'),
+                                              value: contact.job_title,
+                                          },
+                                      ]
+                                    : []),
+                            ]}
+                        />
+                    </Section>
+                )}
                 <Section title={t('contacts.show.addresses')}>
                     <List
                         items={contact.addresses.map((address, at) => ({
@@ -201,6 +271,102 @@ function Blocked({ block }: { block: ContactsEmailBlock }) {
         <Badge variant="destructive" className="h-auto whitespace-normal">
             {t('contacts.show.blocked', { reason: t(`contacts.block_reasons.${block.reason}`), since })}
         </Badge>
+    );
+}
+
+const BLOCK_REASONS: ContactsBlockReason[] = ['complaint', 'bounce', 'sending_failure', 'other'];
+
+/** Blocks mail to `address`, with the reason the reader picks. */
+function BlockButton({ action, address }: { action: string; address: string }) {
+    const { t } = useTranslation();
+    const [open, setOpen] = useState(false);
+    const form = useForm<{ address: string; reason: ContactsBlockReason }>({ address, reason: 'complaint' });
+    const reasonId = `block-reason-${address}`;
+
+    return (
+        <>
+            <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setOpen(true)}
+                aria-label={t('contacts.block.open', { address })}
+            >
+                {t('contacts.block.button')}
+            </Button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent>
+                    <form
+                        className="grid gap-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            form.post(action, { preserveScroll: true, onSuccess: () => setOpen(false) });
+                        }}
+                    >
+                        <DialogHeader>
+                            <DialogTitle>{t('contacts.block.title', { address })}</DialogTitle>
+                            <DialogDescription>{t('contacts.block.description')}</DialogDescription>
+                        </DialogHeader>
+                        <Field data-invalid={form.errors.reason ? true : undefined}>
+                            <FieldLabel htmlFor={reasonId}>{t('contacts.block.reason')}</FieldLabel>
+                            <Select
+                                value={form.data.reason}
+                                onValueChange={(reason) => form.setData('reason', reason as ContactsBlockReason)}
+                            >
+                                <SelectTrigger id={reasonId} className="w-full">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {BLOCK_REASONS.map((reason) => (
+                                        <SelectItem key={reason} value={reason}>
+                                            {t(`contacts.block_reasons.${reason}`)}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            <FieldError>{form.errors.reason ?? form.errors.address}</FieldError>
+                        </Field>
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                                {t('contacts.cancel')}
+                            </Button>
+                            <Button type="submit" variant="destructive" disabled={form.processing}>
+                                {t('contacts.block.confirm')}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+/** Lifts the block of `address`, after asking. */
+function UnblockButton({ action, address }: { action: string; address: string }) {
+    const { t } = useTranslation();
+    const [open, setOpen] = useState(false);
+    const form = useForm({ address });
+
+    return (
+        <>
+            <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setOpen(true)}
+                aria-label={t('contacts.unblock.open', { address })}
+            >
+                {t('contacts.unblock.button')}
+            </Button>
+            <ConfirmDialog
+                open={open}
+                title={t('contacts.unblock.title', { address })}
+                description={form.errors.address ?? t('contacts.unblock.description')}
+                confirm={t('contacts.unblock.confirm')}
+                processing={form.processing}
+                onCancel={() => setOpen(false)}
+                onConfirm={() => form.delete(action, { preserveScroll: true, onSuccess: () => setOpen(false) })}
+            />
+        </>
     );
 }
 

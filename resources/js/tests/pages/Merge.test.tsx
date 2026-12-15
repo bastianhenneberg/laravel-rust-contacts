@@ -54,9 +54,12 @@ describe.each(['de', 'en'])('Merge (%s)', (locale) => {
                     chosen
                         ? {
                               display_name: 'Ada Lovelace',
+                              birthday: ada.birthday,
+                              job_title: ada.job_title,
                               note: 'Met at the conference.',
                               emails: [...ada.emails, ...goes.emails],
                               phones: ada.phones,
+                              urls: ada.urls,
                               addresses: ada.addresses,
                           }
                         : null

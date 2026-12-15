@@ -21,6 +21,7 @@ use crate::{ContactId, ExportSection, MESSAGES};
 /// | `Delete` | deleting a contact |
 /// | `Merge` | merging a contact into another |
 /// | `Export` | exporting a contact as vCard or JSContact, such as for a request for access |
+/// | `Block` | blocking mail to an address of a contact and lifting the block |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ContactAbility {
@@ -36,6 +37,8 @@ pub enum ContactAbility {
     Merge,
     /// Exporting a contact with everything the address book holds about it.
     Export,
+    /// Blocking mail to an address of a contact, and lifting the block.
+    Block,
 }
 
 /// The application's user, whom the address book asks what they may do, what to show beside a contact for them, and
@@ -53,6 +56,7 @@ pub enum ContactAbility {
 ///             ContactAbility::Delete => &DELETE_CONTACTS,
 ///             ContactAbility::Merge => &MERGE_CONTACTS,
 ///             ContactAbility::Export => &EXPORT_CONTACTS,
+///             ContactAbility::Block => &BLOCK_CONTACT_EMAILS,
 ///             _ => return Ok(false),
 ///         };
 ///         self.has_permission(permission).await

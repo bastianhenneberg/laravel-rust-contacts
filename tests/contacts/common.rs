@@ -130,8 +130,8 @@ impl User {
 
     /// An account that may do everything.
     pub async fn admin() -> laravel::Result<Self> {
-        use ContactAbility::{Create, Delete, Export, Merge, Update, View};
-        Self::may_do(&[View, Create, Update, Delete, Merge, Export]).await
+        use ContactAbility::{Block, Create, Delete, Export, Merge, Update, View};
+        Self::may_do(&[View, Create, Update, Delete, Merge, Export, Block]).await
     }
 
     /// An account that may do everything, whose rights are read from the database each time they are asked, as an
@@ -140,7 +140,7 @@ impl User {
         create!(User {
             name: CAREFUL,
             password: "secret",
-            abilities: "View,Create,Update,Delete,Merge,Export"
+            abilities: "View,Create,Update,Delete,Merge,Export,Block"
         })
         .await
     }
@@ -381,7 +381,7 @@ pub mod mcp {
             create!(User {
                 name: "Robot",
                 password: "secret",
-                abilities: "View,Create,Update,Delete,Merge,Export"
+                abilities: "View,Create,Update,Delete,Merge,Export,Block"
             })
             .await
         }

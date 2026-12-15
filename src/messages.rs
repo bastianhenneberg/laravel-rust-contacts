@@ -15,6 +15,15 @@ laravel_rust_support::messages! {
     /// The error for a phone number dialed with `00` that, from the default country, could be two different numbers.
     PHONE_NUMBER_AMBIGUOUS = "This phone number could be two different numbers. \
         Enter it with + and its country code, such as +49.";
+    /// The error for text that isn't a birthday, or a day no calendar has.
+    BIRTHDAY_INVALID = "Enter a birthday that exists, as year-month-day, such as 1985-04-12, or without the year, such \
+        as --04-12.";
+    /// The error under `birthday` for a birthday after today.
+    BIRTHDAY_IN_THE_FUTURE = "A birthday can't be in the future.";
+    /// The error for text that isn't a web address a browser opens as a page.
+    WEB_ADDRESS_INVALID = "Enter a web address starting with https:// or http://, without a user name or password.";
+    /// The error for a web address that a contact lists twice, in any way of writing it.
+    WEB_ADDRESS_LISTED_TWICE = "This web address is listed twice.";
     /// The error for text that isn't a country code of ISO 3166-1.
     COUNTRY_CODE_UNKNOWN = "Enter a two-letter country code of ISO 3166-1, such as DE.";
     /// The error for a text with a control character, such as NUL or an escape: a line break or a tab only in a note
@@ -23,6 +32,9 @@ laravel_rust_support::messages! {
     /// The error for a name with a character that turns the text around, such as a right-to-left override: it would
     /// show as another name.
     NAME_TURNED_AROUND = "Remove the character that turns this name around.";
+    /// The error for a name or a job title with a character that can't be seen, such as a zero width space, or made
+    /// only of such characters: it would look like another name, or like none.
+    NAME_INVISIBLE_CHARACTER = "Remove the invisible character from this name.";
     /// The error under `format` for an export in a format that is neither vCard nor JSContact.
     EXPORT_FORMAT_UNKNOWN = "Choose vCard (`vcard`) or JSContact (`jscontact`).";
     /// The error under `id` for an export of an organization with more people than
@@ -37,6 +49,8 @@ laravel_rust_support::messages! {
     ORGANIZATION_NAME_REQUIRED = "Enter the organization's name.";
     /// The error under `given_name` for an organization written with a person's given or family name.
     ORGANIZATION_WITHOUT_PERSON_NAMES = "An organization has one name, not a given and a family name.";
+    /// The error under `birthday` or `job_title` for an organization written with either.
+    ORGANIZATION_WITHOUT_PERSONAL_DETAILS = "Only a person has a birthday and a job title.";
     /// The error for an email address that a contact lists twice, in any case.
     EMAIL_ADDRESS_LISTED_TWICE = "This email address is listed twice.";
     /// The error for a phone number that a contact lists twice, in any way of writing it.
@@ -47,6 +61,12 @@ laravel_rust_support::messages! {
     AFFILIATED_PERSON_REQUIRED = "Choose a person.";
     /// The error under `organization` for a place at a contact that isn't an organization.
     AFFILIATED_ORGANIZATION_REQUIRED = "Choose an organization.";
+    /// The error under `address` for an address to block or to unblock that the contact doesn't list.
+    EMAIL_ADDRESS_NOT_LISTED = "The contact doesn't list this email address.";
+    /// The error under `address` for an address to block that is blocked already.
+    EMAIL_ADDRESS_BLOCKED_ALREADY = "No mail goes to this email address already.";
+    /// The error under `address` for an address to unblock that isn't blocked.
+    EMAIL_ADDRESS_NOT_BLOCKED = "Mail goes to this email address already.";
     /// The error under `from` for a contact merged with itself.
     MERGED_WITH_ITSELF = "Choose another contact to merge with.";
     /// The error under `from` for a person merged with an organization, or an organization with a person.
@@ -58,12 +78,13 @@ laravel_rust_support::messages! {
         its words in a name, an email address or a phone number; with `kind`, only people (`individual`) or only \
         organizations (`org`).";
     /// What the MCP tool `contacts_show` does.
-    SHOW_TOOL = "Shows a contact with its email addresses, phone numbers, postal addresses, organizations or people, \
-        links, the addresses no mail goes to (`email_blocks`) and `version`. The key of a merged contact shows the \
+    SHOW_TOOL = "Shows a contact with its email addresses, phone numbers, web addresses, postal addresses, a person's \
+        birthday and job title, organizations or people, links, the addresses no mail goes to (`email_blocks`) and \
+        `version`. The key of a merged contact shows the \
         contact it went into.";
     /// What the MCP tool `contacts_create` does.
-    CREATE_TOOL = "Adds a person or an organization with its email addresses, phone numbers and postal addresses, and \
-        names the contacts that may be the same one.";
+    CREATE_TOOL = "Adds a person or an organization with its email addresses, phone numbers, web addresses and postal \
+        addresses, a person with a birthday and a job title, and names the contacts that may be the same one.";
     /// What the MCP tool `contacts_update` does.
     UPDATE_TOOL = "Changes a contact into what the arguments hold, made on the `version` it was read at: what they \
         leave out or leave empty, the contact no longer has.";
@@ -80,6 +101,11 @@ laravel_rust_support::messages! {
     /// What the MCP tool `contacts_export` does.
     EXPORT_TOOL = "Exports a contact with everything the address book holds about it, for a request for access or to \
         take it elsewhere: as vCard 4.0 (`vcard`, the default) or as JSContact (`jscontact`). The export is noted.";
+    /// What the MCP tool `contacts_block_email` does.
+    BLOCK_EMAIL_TOOL = "Blocks mail to the email address `address` of the contact `id` for a `reason`: no mail goes to \
+        it any more, for every contact that lists it.";
+    /// What the MCP tool `contacts_unblock_email` does.
+    UNBLOCK_EMAIL_TOOL = "Lifts the block of the email address `address` of the contact `id`: mail goes to it again.";
     /// What the MCP tool `contacts_unaffiliate` does.
     UNAFFILIATE_TOOL = "Removes the person `person` from the organization `id`.";
 }

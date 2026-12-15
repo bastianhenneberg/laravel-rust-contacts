@@ -1967,6 +1967,7 @@ dependencies = [
  "ts-rs",
  "unicode-normalization",
  "unicode-security",
+ "url",
 ]
 
 [[package]]

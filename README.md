@@ -90,8 +90,8 @@ A phone number written without its country code belongs to Germany unless you na
 laravel migrate
 ```
 
-This creates `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations`,
-`contact_merges` and `contact_email_blocks`, and on PostgreSQL the extension `pg_trgm`.
+This creates `contacts`, `contact_emails`, `contact_phones`, `contact_urls`, `contact_addresses`,
+`contact_affiliations`, `contact_merges` and `contact_email_blocks`, and on PostgreSQL the extension `pg_trgm`.
 
 ## 4. Connect users
 
@@ -111,10 +111,19 @@ pub const UPDATE_CONTACTS: Permission = permission!("contacts.update");
 pub const DELETE_CONTACTS: Permission = permission!("contacts.delete");
 pub const MERGE_CONTACTS: Permission = permission!("contacts.merge");
 pub const EXPORT_CONTACTS: Permission = permission!("contacts.export");
+pub const BLOCK_CONTACT_EMAILS: Permission = permission!("contacts.block");
 
 pub const CONTACTS: PermissionGroup = PermissionGroup::new(
     "permissions.groups.contacts",
-    &[VIEW_CONTACTS, CREATE_CONTACTS, UPDATE_CONTACTS, DELETE_CONTACTS, MERGE_CONTACTS, EXPORT_CONTACTS],
+    &[
+        VIEW_CONTACTS,
+        CREATE_CONTACTS,
+        UPDATE_CONTACTS,
+        DELETE_CONTACTS,
+        MERGE_CONTACTS,
+        EXPORT_CONTACTS,
+        BLOCK_CONTACT_EMAILS,
+    ],
 );
 
 impl ContactsUser for User {
@@ -126,6 +135,7 @@ impl ContactsUser for User {
             ContactAbility::Delete => &DELETE_CONTACTS,
             ContactAbility::Merge => &MERGE_CONTACTS,
             ContactAbility::Export => &EXPORT_CONTACTS,
+            ContactAbility::Block => &BLOCK_CONTACT_EMAILS,
             _ => return Ok(false),
         };
         self.has_permission(permission).await
@@ -225,6 +235,8 @@ ways of writing the same value are one:
 | `EmailAddress` | RFC 5321/5322, RFC 6531, UTS #46 | `Taylor@Bücher.DE` is `Taylor@bücher.de`, or `Taylor@xn--bcher-kva.de` in ASCII |
 | `PhoneNumber` | E.164, RFC 3966, libphonenumber's metadata | `040 123456` and `+49 (0) 40 123456` in Germany are both `+4940123456` |
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` is `DE`; `XX` and `XK` are refused |
+| `Birthday` | vCard 4.0 `BDAY` (RFC 6350), ISO 8601 | `1985-04-12` and `19850412` are one day; `--04-12` is a day without its year; `1985-02-29` is refused |
+| `WebAddress` | WHATWG URL Standard | `example.com/Ada` is `https://example.com/Ada`; `javascript:`, `data:`, `ftp:` and a user name or password are refused |
 
 `EmailAddress` writes a domain label in Unicode only when it keeps to the scripts UTS #39 calls highly restrictive and
 doesn't look like an ASCII label, such as `раураӏ` in Cyrillic alone; any other label, such as `pаypal` with a Cyrillic
@@ -235,13 +247,13 @@ name an application translates it by.
 ## Contacts in the application's database
 
 `ContactsServiceProvider` adds the tables to the application's migrations: `contacts`, and `contact_emails`,
-`contact_phones` and `contact_addresses` with a contact's lists, each entry at its position, `contact_affiliations`
-with the people of organizations, `contact_merges` with the keys of merged contacts, and `contact_email_blocks` with the
-addresses no mail goes to (see [Blocked addresses](#blocked-addresses)). The first entry is the one to
-use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm` extension, so
-the application's migrations need a database user with the `CREATE` privilege on the database, as its owner has:
-since PostgreSQL 13 `pg_trgm` is a trusted extension, which needs no superuser. A login without that privilege, such as
-one the application only reads and writes with, is refused.
+`contact_phones`, `contact_urls` and `contact_addresses` with a contact's lists, each entry at its position,
+`contact_affiliations` with the people of organizations, `contact_merges` with the keys of merged contacts, and
+`contact_email_blocks` with the addresses no mail goes to (see [Blocked addresses](#blocked-addresses)). The first entry
+is the one to use; of the postal addresses, the first of each kind. On PostgreSQL the migration creates the `pg_trgm`
+extension, so the application's migrations need a database user with the `CREATE` privilege on the database, as its
+owner has: since PostgreSQL 13 `pg_trgm` is a trusted extension, which needs no superuser. A login without that
+privilege, such as one the application only reads and writes with, is refused.
 
 ```rust
 providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));
@@ -317,21 +329,35 @@ Write contacts only through these functions: they keep the columns a search and 
 
 A text holds no control character, such as NUL, which PostgreSQL can't store, or an escape a terminal acts on: `422`
 with `contacts_text_control_character` under its field. A note and an address's extra line keep their line breaks and
-tabs. A name, a person's or an organization's, holds no bidi embedding, override or isolate either (U+202A to U+202E,
-U+2066 to U+2069), which would show it as another name: `contacts_name_turned_around`. The framework trims NUL and
-spaces at both ends of a text it reads from a request, as Laravel's `TrimStrings` does.
+tabs. A name, a person's or an organization's, and a job title hold no bidi embedding, override or isolate either
+(U+202A to U+202E, U+2066 to U+2069), which would show them as another name: `contacts_name_turned_around`. Nor do they
+hold a character that can't be seen, such as a zero width space, a word joiner, a soft hyphen, a line separator or a
+Hangul filler, nor are they made only of characters that show nothing on their own: `contacts_name_invisible_character`.
+The zero width joiner and non-joiner stay, as Persian and Indic names and emoji need them (UAX #31), and a search
+ignores them, so `Ma\u{200D}ria` is found by `maria`. The framework trims NUL and spaces at both ends of a text it reads
+from a request, as Laravel's `TrimStrings` does.
+
+A person has a `birthday` and a `job_title`, an organization neither (`contacts_organization_without_personal_details`
+under the field, and a check in the database). A birthday is a day that exists, with or without its year, never in the
+future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`); the database keeps it to its form, as
+`1985-04-12` or `--04-12`. Every contact has up to 20 web addresses in `urls`, the first its website, each a
+`WebAddress` (`contacts_web_address_invalid`, `contacts_web_address_listed_twice` under `urls.{index}`). A web address
+holds no space, control or invisible character: an invisible one in a host would vanish on the way to its punycode, and
+the address would show what it doesn't lead to. A stored address that isn't one, written past these functions, isn't
+loaded. The job title is searched with the names; a merge keeps the birthday and job title of the contact that stays and
+takes the other's only where it has none, and gains the web addresses only the other has.
 
 ### Exporting
 
 `export(contact, format, by, sections)` writes everything the address book holds about a contact into one file, for a
-request for access (GDPR Art. 15) or for taking the data elsewhere (Art. 20): its names, email addresses, phone numbers
-and postal addresses with their kinds and in their order, its note, a person's organizations with the function there
-or an organization's people, and the UIDs of the contacts merged into it. `ExportFormat::VCard` writes vCard 4.0
-(RFC 6350, with RFC 9554's address types and RFC 8605's country code), `ExportFormat::JsContact` writes JSContact
-(RFC 9553), both mapped as RFC 9555 converts one into the other, so the two say the same; only a line break the
-vCard writes as RFC 6350 does, `\n`, also for one written `\r\n`. An organization's export
-holds at most `PEOPLE_EXPORTED` (10,000) people: one with more is refused, `422` with `contacts_export_too_large`
-under `id`.
+request for access (GDPR Art. 15) or for taking the data elsewhere (Art. 20): its names, a person's birthday (`BDAY`,
+JSContact's `anniversaries`) and job title (`TITLE`, `titles`), its email addresses, phone numbers, web addresses
+(`URL`, `links`) and postal addresses with their kinds and in their order, its note, a person's organizations with the
+function there or an organization's people, and the UIDs of the contacts merged into it. `ExportFormat::VCard` writes
+vCard 4.0 (RFC 6350, with RFC 9554's address types and RFC 8605's country code), `ExportFormat::JsContact` writes
+JSContact (RFC 9553), both mapped as RFC 9555 converts one into the other, so the two say the same; only a line break
+the vCard writes as RFC 6350 does, `\n`, also for one written `\r\n`. An organization's export holds at most
+`PEOPLE_EXPORTED` (10,000) people: one with more is refused, `422` with `contacts_export_too_large` under `id`.
 
 What the application holds about the contact beyond the address book comes from `ContactsUser::export_sections`, each
 `ExportSection::new(title, lines)` a note of its own in the file, such as "Customer K-10023" with the customer's terms.
@@ -361,7 +387,17 @@ address, and the JSON and `contacts_show` name them under `email_blocks`. For a 
 ASCII, letters composed as Unicode NFC), not the address: it answers whether an address is blocked without naming any.
 The hash has no salt, so that an address can be looked up; it is pseudonymous, not anonymous. The block is kept after
 the contact is deleted on the ground of legitimate interest, so that an address whose owner objected isn't written to
-again (GDPR Art. 17(3) and Art. 21). Lifting a block is not part of this version.
+again (GDPR Art. 17(3) and Art. 21).
+
+Someone who may `Block` blocks an address of a contact by hand, such as when its owner objected on the phone, with
+`block_email_of(contact, &address, reason)`, and lifts the block with `unblock_email_of(contact, &address)`, on the
+contact's page, through `POST` and `DELETE /contacts/{contact}/email-blocks` and through the MCP tools
+`contacts_block_email` and `contacts_unblock_email`. The contact is locked first, and the address must be one it lists
+(`contacts_email_address_not_listed`); an address blocked already or not blocked is refused under `address`
+(`contacts_email_address_blocked_already`, `contacts_email_address_not_blocked`). The reason is one of `BlockReason`,
+never free text, as a reason in words would carry personal data into the list. `EmailBlocked` and `EmailUnblocked` come
+with the contact's key and the block in the same transaction: write them to the audit log there, naming the address by
+`EmailBlock::address_hash`, not the address.
 
 ## Who may do what
 
@@ -397,6 +433,8 @@ routing.web(|route| {
 | `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; the body names the `version` |
 | `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | the contact after `from` (at `from_version`) went into it (at `version`) |
 | `GET` | `/contacts/{contact}/export` | `View`, `Export` | the contact as a file: vCard (`format=vcard`, the default) or JSContact (`format=jscontact`, else `422`), named `contact-{id}.vcf` or `.json`, with `Cache-Control: no-store` |
+| `POST` | `/contacts/{contact}/email-blocks` | `View`, `Block` | `201` with the block of the body's `address`, one the contact lists, for its `reason` |
+| `DELETE` | `/contacts/{contact}/email-blocks` | `View`, `Block` | `204` after lifting the block of the body's `address` |
 | `GET` | `/contacts/{contact}/people` | `View` | an organization's people, 25 to a page; none for a person |
 | `PUT` | `/contacts/{contact}/people/{person}` | `View`, `Update` | the person's place at the organization, from a `WrittenAffiliation` |
 | `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
@@ -468,6 +506,8 @@ impl ContactsUser for User {
 | `contacts_people` | `View` | `id`, `page` | an organization's people, as `contacts_list` pages |
 | `contacts_affiliate` | `View`, `Update` | `id` (the organization), `person`, `function`, `position` | the person's place |
 | `contacts_unaffiliate` | `View`, `Update` | `id` (the organization), `person` | `removed` |
+| `contacts_block_email` | `View`, `Block` | `id`, `address`, `reason` (`bounce`, `complaint`, `sending_failure` or `other`) | the block |
+| `contacts_unblock_email` | `View`, `Block` | `id`, `address` | `unblocked`, the block as it was |
 
 Every tool answers in the order the routes do: it is gone while the address book is switched off; then "you may not do
 that" to someone who may not, before it reads its arguments; then "not found" for an `id`, `from` or `person` without a
@@ -482,9 +522,10 @@ the tool puts in how many entries a page holds.
 ### Personal data in the MCP log
 
 laravel-rust-mcp-access writes each call of a tool that changes something to its log, with the arguments its schema
-declares: names, email addresses, phone numbers, postal addresses and the start of a note of a contact. They stay
-there after the contact is deleted, until the application prunes the log. Name this log in the records of processing
-(GDPR Art. 30) and in what you tell people about their data, and keep it no longer than you need it.
+declares: names, a birthday and job title, email addresses, phone numbers, web addresses, postal addresses and the start
+of a note of a contact, and the email address of a block. They stay there after the contact is deleted, until the
+application prunes the log. Name this log in the records of processing (GDPR Art. 30) and in what you tell people about
+their data, and keep it no longer than you need it.
 
 ## Pages
 
@@ -555,44 +596,38 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
 
 ## Limitations
 
-- An export reads a contact's lists one after another, not in one snapshot: the framework offers no isolation level
-  such as `REPEATABLE READ` for a transaction, so a change made in the same moment may show in some of the lists only.
-  Export again after the change.
-- A text holds no control character, a name no bidi control: data from elsewhere with them, such as an older address
-  book, is refused under the field (`contacts_text_control_character`, `contacts_name_turned_around`) until it is
-  cleaned. Line breaks and tabs stay in a note and an address's extra line.
-- On PostgreSQL a search uses a trigram index. MySQL, MariaDB and SQLite have no index for a search inside words and
-  read every contact; with tens of thousands of contacts, use PostgreSQL.
-- Contacts are sorted by their folded names in the database's collation: names with punctuation or in different
-  scripts may come in another order on another database.
-- A label in Cyrillic that looks like an ASCII one is shown in Unicode under a Cyrillic top-level domain, as browsers
-  show it: `a@раураӏ.com.рф` appears as `a@раураӏ.com.рф`, which reads like `paypal.com` followed by `.рф`.
-- `EmailAddress` refuses one kind of address the framework's `email` rule accepts: one with a character that can't be
-  seen or that turns the text around, such as a zero-width space or a right-to-left override, as it would show as
-  another address.
-- `PhoneNumber` reads digits in ASCII only: full-width digits (`０４０`) and Arabic-Indic digits (`٠٤٠`), which
-  libphonenumber itself reads, are refused by phonenumber 0.3.10.
-- A phone number dialed with `00` is refused as ambiguous when it reads as two different numbers in use: where the
-  default country's international prefix takes a carrier's digit or isn't `00`, as in Colombia and Nigeria (`009`),
-  Guyana and Mongolia (`001`), Hong Kong, Thailand, Singapore, Cambodia, Indonesia, Brazil, South Korea or Taiwan,
-  `001 212 …` can be `+1 212 …` or `+212 …`. Written with `+`, it is read. Elsewhere, Europe included, no number in
-  use is refused this way.
-- The first phone number read loads libphonenumber's metadata, which takes about 100 ms; every one after it takes
-  microseconds.
-- A merge or a deletion of a person reads at which organizations the person has a place on a second connection of the
-  pool, on the writer and outside its transaction, and locks those organizations before the person. With
-  `DB_MAX_CONNECTIONS=1`, or when no other connection is free within a second or the pool's own wait for one, it locks
-  only the contacts it names, as 0.1.1 did: two changes of the person's places at the same time may then fail on MariaDB
-  ("record has changed since last read") or end in a deadlock on MySQL, through the MCP tools, whose transaction doesn't
-  run again; the routes run it again. A pool of at least 2 connections, and more than changes run at the same time,
-  avoids it.
-- When a person's places keep moving to other organizations while a merge or a deletion waits for them, as when one
-  organization after another is merged into the next, the change locks them for three rounds and is then answered `409`
-  (`Stale`, `contacts_contact_changed`), to be made again. On MySQL and MariaDB a place can't move once the person is
-  locked, so this needs PostgreSQL. An organization found only once the people are locked isn't waited for, as someone
-  being placed there waits for the person: while another change holds it, the change is answered `409` the same way.
-  Through the MCP tools both answer as a change made on an older version does, with `contacts_contact_changed` under
-  `version`.
+- An export reads a contact's lists one after another, not in one snapshot: the framework offers no isolation level such
+  as `REPEATABLE READ` for a transaction, so a change made in the same moment may show in some of the lists only. Export
+  again after the change. - A text holds no control character, a name no bidi control and no invisible character: data
+  from elsewhere with them, such as an older address book, is refused under the field
+  (`contacts_text_control_character`, `contacts_name_turned_around`, `contacts_name_invisible_character`) until it is
+  cleaned. Line breaks and tabs stay in a note and an address's extra line. - On PostgreSQL a search uses a trigram
+  index. MySQL, MariaDB and SQLite have no index for a search inside words and read every contact; with tens of
+  thousands of contacts, use PostgreSQL. - Contacts are sorted by their folded names in the database's collation: names
+  with punctuation or in different scripts may come in another order on another database. - A label in Cyrillic that
+  looks like an ASCII one is shown in Unicode under a Cyrillic top-level domain, as browsers show it: `a@раураӏ.com.рф`
+  appears as `a@раураӏ.com.рф`, which reads like `paypal.com` followed by `.рф`. - `EmailAddress` refuses one kind of
+  address the framework's `email` rule accepts: one with a character that can't be seen or that turns the text around,
+  such as a zero-width space or a right-to-left override, as it would show as another address. - `PhoneNumber` reads
+  digits in ASCII only: full-width digits (`０４０`) and Arabic-Indic digits (`٠٤٠`), which libphonenumber itself reads,
+  are refused by phonenumber 0.3.10. - A phone number dialed with `00` is refused as ambiguous when it reads as two
+  different numbers in use: where the default country's international prefix takes a carrier's digit or isn't `00`, as
+  in Colombia and Nigeria (`009`), Guyana and Mongolia (`001`), Hong Kong, Thailand, Singapore, Cambodia, Indonesia,
+  Brazil, South Korea or Taiwan, `001 212 …` can be `+1 212 …` or `+212 …`. Written with `+`, it is read. Elsewhere,
+  Europe included, no number in use is refused this way. - The first phone number read loads libphonenumber's metadata,
+  which takes about 100 ms; every one after it takes microseconds. - A merge or a deletion of a person reads at which
+  organizations the person has a place on a second connection of the pool, on the writer and outside its transaction,
+  and locks those organizations before the person. With `DB_MAX_CONNECTIONS=1`, or when no other connection is free
+  within a second or the pool's own wait for one, it locks only the contacts it names, as 0.1.1 did: two changes of the
+  person's places at the same time may then fail on MariaDB ("record has changed since last read") or end in a deadlock
+  on MySQL, through the MCP tools, whose transaction doesn't run again; the routes run it again. A pool of at least 2
+  connections, and more than changes run at the same time, avoids it. - When a person's places keep moving to other
+  organizations while a merge or a deletion waits for them, as when one organization after another is merged into the
+  next, the change locks them for three rounds and is then answered `409` (`Stale`, `contacts_contact_changed`), to be
+  made again. On MySQL and MariaDB a place can't move once the person is locked, so this needs PostgreSQL. An
+  organization found only once the people are locked isn't waited for, as someone being placed there waits for the
+  person: while another change holds it, the change is answered `409` the same way. Through the MCP tools both answer as
+  a change made on an older version does, with `contacts_contact_changed` under `version`.
 
 ## Developing
 

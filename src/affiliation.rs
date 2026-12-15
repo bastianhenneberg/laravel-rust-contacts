@@ -89,7 +89,7 @@ pub async fn affiliate(
     organization: ContactId,
     written: WrittenAffiliation,
 ) -> laravel::Result<Affiliation> {
-    db::transaction_with_attempts(ATTEMPTS, async move |_| {
+    Box::pin(db::transaction_with_attempts(ATTEMPTS, async move |_| {
         let (person_contact, organization_contact) = locked_together(person, organization).await?;
         written.validate().await?;
         refuse_wrong_kinds(&person_contact, &organization_contact)?;
@@ -133,7 +133,7 @@ pub async fn affiliate(
         .dispatch()
         .await?;
         after.ok_or_else(|| laravel::abort(404))
-    })
+    }))
     .await
 }
 

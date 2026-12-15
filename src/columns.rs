@@ -3,7 +3,7 @@
 
 use laravel::db::{Decode, Nullable, Row, Value};
 
-use crate::{CountryCode, EmailAddress, ParseError, PersonalText, PhoneNumber};
+use crate::{Birthday, CountryCode, EmailAddress, ParseError, PersonalText, PhoneNumber, WebAddress};
 
 /// A value bound as text.
 fn text(value: &str) -> Value<'_> {
@@ -83,6 +83,55 @@ impl<'a> From<&'a CountryCode> for Value<'a> {
 }
 
 impl Nullable for CountryCode {
+    fn null() -> Value<'static> {
+        String::null()
+    }
+}
+
+/// A birthday is stored in the extended form of ISO 8601, `1985-04-12` or `--04-12`, which the table's check knows.
+impl Decode for Birthday {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
+        Self::parse(&String::decode(row, index)?).map_err(|error| unreadable("birthday", error))
+    }
+}
+
+impl From<Birthday> for Value<'static> {
+    fn from(birthday: Birthday) -> Self {
+        Value::Text(Some(birthday.to_string().into()))
+    }
+}
+
+impl<'a> From<&'a Birthday> for Value<'a> {
+    fn from(birthday: &'a Birthday) -> Self {
+        Value::Text(Some(birthday.to_string().into()))
+    }
+}
+
+impl Nullable for Birthday {
+    fn null() -> Value<'static> {
+        String::null()
+    }
+}
+
+impl Decode for WebAddress {
+    fn decode(row: &Row, index: usize) -> laravel::Result<Self> {
+        Self::parse(&String::decode(row, index)?).map_err(|error| unreadable("web address", error))
+    }
+}
+
+impl<'a> From<&'a WebAddress> for Value<'a> {
+    fn from(address: &'a WebAddress) -> Self {
+        text(address.as_str())
+    }
+}
+
+impl From<WebAddress> for Value<'static> {
+    fn from(address: WebAddress) -> Self {
+        text(address.as_str()).into_owned()
+    }
+}
+
+impl Nullable for WebAddress {
     fn null() -> Value<'static> {
         String::null()
     }

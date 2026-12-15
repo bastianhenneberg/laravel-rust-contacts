@@ -185,3 +185,37 @@ export function countryName(locale: string, code: string): string {
         return code;
     }
 }
+
+/** A birthday as the server writes it, `1985-04-12` or `--04-12`, as its day, month and year when known. */
+export function birthdayParts(birthday: string | null): { day: string; month: string; year: string } {
+    const match = /^(\d{4}|-)-(\d{2})-(\d{2})$/.exec(birthday ?? '');
+    if (!match) {
+        return { day: '', month: '', year: '' };
+    }
+    return { day: String(Number(match[3])), month: String(Number(match[2])), year: match[1] === '-' ? '' : match[1] };
+}
+
+/** A birthday in the reader's language: "12 April 1985", or "12 April" without the year. */
+export function birthdayText(locale: string, birthday: string): string {
+    const { day, month, year } = birthdayParts(birthday);
+    if (!day) {
+        return birthday;
+    }
+    // Without the year, a leap year carries the 29th of February.
+    const date = new Date(Date.UTC(year ? Number(year) : 2000, Number(month) - 1, Number(day)));
+    if (year) {
+        date.setUTCFullYear(Number(year));
+    }
+    const shown: Intl.DateTimeFormatOptions = year
+        ? { dateStyle: 'long', timeZone: 'UTC' }
+        : { day: 'numeric', month: 'long', timeZone: 'UTC' };
+    return new Intl.DateTimeFormat(locale, shown).format(date);
+}
+
+/**
+ * Whether a web address is a page a link may lead to. The server sends only `http` and `https` addresses; a page
+ * checks again, so that nothing else, such as `javascript:`, ever becomes a link's target.
+ */
+export function isWebPage(url: string): boolean {
+    return /^https?:\/\//i.test(url);
+}

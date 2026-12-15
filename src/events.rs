@@ -9,7 +9,7 @@ use std::fmt;
 use laravel::errors::Status;
 use laravel::event::Event;
 
-use crate::{Affiliation, Contact, ContactId};
+use crate::{Affiliation, Contact, ContactId, EmailBlock};
 
 /// A contact was added: the contact as stored, with its email addresses, phone numbers and postal addresses.
 #[derive(Clone, Debug, Event)]
@@ -156,4 +156,28 @@ pub struct AffiliationChanged {
     pub before: Option<Affiliation>,
     /// The place after the change; nothing when the person was removed from the organization.
     pub after: Option<Affiliation>,
+}
+
+/// Mail to an address of a contact was blocked by hand, through [`block_email_of`](crate::block_email_of): the contact
+/// and the block. Blocks from bounces and imports, through [`block_emails`](crate::block_emails), aren't told.
+///
+/// Name the address in an audit log by [`EmailBlock::address_hash`], not by itself: the block outlives the contact.
+#[derive(Clone, Debug, Event)]
+#[non_exhaustive]
+pub struct EmailBlocked {
+    /// The contact whose address it is.
+    pub contact: ContactId,
+    /// The block.
+    pub block: EmailBlock,
+}
+
+/// The block of an address of a contact was lifted, through [`unblock_email_of`](crate::unblock_email_of): the contact
+/// and the block as it was.
+#[derive(Clone, Debug, Event)]
+#[non_exhaustive]
+pub struct EmailUnblocked {
+    /// The contact whose address it is.
+    pub contact: ContactId,
+    /// The block as it was.
+    pub block: EmailBlock,
 }

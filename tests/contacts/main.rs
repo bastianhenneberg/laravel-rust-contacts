@@ -6,6 +6,7 @@ mod commands;
 mod common;
 #[cfg(feature = "mcp")]
 mod concurrency;
+mod details;
 mod exporting;
 #[cfg(feature = "mcp")]
 mod mcp;

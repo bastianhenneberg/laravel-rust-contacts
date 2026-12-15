@@ -7,19 +7,22 @@ use laravel::validation::{InvalidInput, Validate};
 
 use crate::folding::{fold, fold_umlauts};
 use crate::messages::{
-    EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PERSON_NAME_REQUIRED,
-    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE,
+    BIRTHDAY_IN_THE_FUTURE, EMAIL_ADDRESS_LISTED_TWICE, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
+    ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
+    PHONE_NUMBER_LISTED_TWICE, WEB_ADDRESS_LISTED_TWICE,
 };
 use crate::text::Text;
-use crate::{AddressKind, ContactKind, CountryCode, EmailAddress, EmailKind, PhoneKind, PhoneNumber};
+use crate::{
+    AddressKind, Birthday, ContactKind, CountryCode, EmailAddress, EmailKind, PhoneKind, PhoneNumber, WebAddress,
+};
 
 /// The longest a sort key is: the column's length.
 const SORT_KEY_LENGTH: usize = 254;
 
 /// A contact as someone writes it, in a form, as JSON, through MCP or on the console.
 ///
-/// Its kind, its names, its email addresses, phone numbers and postal addresses, and a note. Each list is in the order
-/// the contact prefers; the first entry is the one to use.
+/// Its kind, its names, a person's birthday and job title, its email addresses, phone numbers, web addresses and postal
+/// addresses, and a note. Each list is in the order the contact prefers; the first entry is the one to use.
 ///
 /// It is the whole contact, as a form shows it: what it leaves out or leaves empty, the contact doesn't have after
 /// [`update`](crate::update). Text arrives as people typed it; the package reads the values into their types and
@@ -49,6 +52,11 @@ pub struct WrittenContact {
     /// An organization's name.
     #[validate(max_length(200), Text::Name)]
     pub name: Option<String>,
+    /// A person's birthday, such as `1985-04-12`, or `--04-12` without the year; see [`Birthday`].
+    pub birthday: Option<String>,
+    /// A person's job title, such as "Head of Purchasing".
+    #[validate(max_length(120), Text::Name)]
+    pub job_title: Option<String>,
     /// The email addresses, the first the one to write to.
     #[validate(max_items(20))]
     #[serde(default)]
@@ -58,6 +66,10 @@ pub struct WrittenContact {
     #[validate(max_items(20))]
     #[serde(default)]
     pub phones: Vec<WrittenPhone>,
+    /// The web addresses, such as `https://example.com`, the first the contact's website; see [`WebAddress`].
+    #[validate(max_items(20))]
+    #[serde(default)]
+    pub urls: Vec<String>,
     /// The postal addresses; the first of a kind is the one used for it.
     #[validate(max_items(20))]
     #[serde(default)]
@@ -76,8 +88,11 @@ impl WrittenContact {
             given_name: None,
             family_name: None,
             name: None,
+            birthday: None,
+            job_title: None,
             emails: Vec::new(),
             phones: Vec::new(),
+            urls: Vec::new(),
             addresses: Vec::new(),
             note: None,
         }
@@ -143,6 +158,7 @@ impl fmt::Debug for WrittenContact {
             .field("kind", &self.kind)
             .field("emails", &self.emails.len())
             .field("phones", &self.phones.len())
+            .field("urls", &self.urls.len())
             .field("addresses", &self.addresses.len())
             .finish_non_exhaustive()
     }
@@ -181,9 +197,12 @@ pub(crate) struct Checked {
     pub(crate) given_name: Option<String>,
     pub(crate) family_name: Option<String>,
     pub(crate) name: Option<String>,
+    pub(crate) birthday: Option<Birthday>,
+    pub(crate) job_title: Option<String>,
     pub(crate) note: Option<String>,
     pub(crate) emails: Vec<(EmailAddress, EmailKind)>,
     pub(crate) phones: Vec<(PhoneNumber, PhoneKind)>,
+    pub(crate) urls: Vec<WebAddress>,
     pub(crate) addresses: Vec<CheckedAddress>,
     pub(crate) display_name: String,
     pub(crate) sort_key: String,
@@ -212,8 +231,11 @@ impl WrittenContact {
         let given_name = filled(self.given_name);
         let family_name = filled(self.family_name);
         let name = filled(self.name);
+        let birthday = read_birthday(self.birthday, &mut errors);
+        let job_title = filled(self.job_title);
         let emails = read_emails(self.emails, &mut errors);
         let phones = read_phones(self.phones, default_country, &mut errors);
+        let urls = read_urls(self.urls, &mut errors);
         let addresses = read_addresses(self.addresses, &mut errors);
 
         match self.kind {
@@ -223,6 +245,12 @@ impl WrittenContact {
                 }
                 if given_name.is_some() || family_name.is_some() {
                     errors.add("given_name", ORGANIZATION_WITHOUT_PERSON_NAMES);
+                }
+                if birthday.is_some() {
+                    errors.add("birthday", ORGANIZATION_WITHOUT_PERSONAL_DETAILS);
+                }
+                if job_title.is_some() {
+                    errors.add("job_title", ORGANIZATION_WITHOUT_PERSONAL_DETAILS);
                 }
             }
             ContactKind::Person => {
@@ -245,10 +273,17 @@ impl WrittenContact {
                 family_name,
                 name,
             },
-            filled(self.note),
-            emails,
-            phones,
-            addresses,
+            About {
+                birthday,
+                job_title,
+                note: filled(self.note),
+            },
+            Lists {
+                emails,
+                phones,
+                urls,
+                addresses,
+            },
         ))
     }
 }
@@ -261,36 +296,59 @@ pub(crate) struct Names {
     pub(crate) name: Option<String>,
 }
 
+/// What a contact holds beyond its names and lists.
+pub(crate) struct About {
+    pub(crate) birthday: Option<Birthday>,
+    pub(crate) job_title: Option<String>,
+    pub(crate) note: Option<String>,
+}
+
+/// A contact's lists, each in the order the contact prefers.
+pub(crate) struct Lists {
+    pub(crate) emails: Vec<(EmailAddress, EmailKind)>,
+    pub(crate) phones: Vec<(PhoneNumber, PhoneKind)>,
+    pub(crate) urls: Vec<WebAddress>,
+    pub(crate) addresses: Vec<CheckedAddress>,
+}
+
 impl Checked {
     /// A contact of values already read, with what the package derives from them: the name it is shown and sorted
     /// with, and the words a search looks in.
-    pub(crate) fn new(
-        names: Names,
-        note: Option<String>,
-        emails: Vec<(EmailAddress, EmailKind)>,
-        phones: Vec<(PhoneNumber, PhoneKind)>,
-        addresses: Vec<CheckedAddress>,
-    ) -> Self {
+    pub(crate) fn new(names: Names, about: About, lists: Lists) -> Self {
         let Names {
             kind,
             given_name,
             family_name,
             name,
         } = names;
+        let About {
+            birthday,
+            job_title,
+            note,
+        } = about;
+        let Lists {
+            emails,
+            phones,
+            urls,
+            addresses,
+        } = lists;
         let (display_name, sort_key) = match (kind, &name) {
             (ContactKind::Organization, Some(name)) => (name.clone(), fold(name)),
             _ => person_names(given_name.as_deref(), family_name.as_deref(), &emails),
         };
-        let search_text = search_text([&given_name, &family_name, &name], &emails, &phones);
+        let search_text = search_text([&given_name, &family_name, &name, &job_title], &emails, &phones);
 
         Self {
             kind,
             given_name,
             family_name,
             name,
+            birthday,
+            job_title,
             note,
             emails,
             phones,
+            urls,
             addresses,
             display_name,
             sort_key: sort_key
@@ -329,6 +387,38 @@ fn read_emails(written: Vec<WrittenEmail>, errors: &mut InvalidInput) -> Vec<(Em
         }
     }
     emails
+}
+
+/// The birthday written, read; none when empty. A birthday after today is refused.
+fn read_birthday(written: Option<String>, errors: &mut InvalidInput) -> Option<Birthday> {
+    let written = filled(written)?;
+    match Birthday::parse(&written) {
+        Ok(birthday) if birthday.is_after(laravel::time::today()) => {
+            errors.add("birthday", BIRTHDAY_IN_THE_FUTURE);
+            None
+        }
+        Ok(birthday) => Some(birthday),
+        Err(error) => {
+            errors.add("birthday", error.message());
+            None
+        }
+    }
+}
+
+fn read_urls(written: Vec<String>, errors: &mut InvalidInput) -> Vec<WebAddress> {
+    let mut urls: Vec<WebAddress> = Vec::new();
+    for (index, url) in written.into_iter().enumerate() {
+        match WebAddress::parse(&url) {
+            Ok(url) if urls.contains(&url) => {
+                errors.add(format!("urls.{index}"), WEB_ADDRESS_LISTED_TWICE);
+            }
+            Ok(url) => urls.push(url),
+            Err(error) => {
+                errors.add(format!("urls.{index}"), error.message());
+            }
+        }
+    }
+    urls
 }
 
 fn read_phones(
@@ -390,10 +480,10 @@ fn person_names(given: Option<&str>, family: Option<&str>, emails: &[(EmailAddre
     }
 }
 
-/// The words a search looks in: the names and email addresses folded, also with their umlauts spelled out, and the
-/// phone numbers as their digits.
+/// The words a search looks in: the names, a person's job title and the email addresses folded, also with their umlauts
+/// spelled out, and the phone numbers as their digits.
 fn search_text(
-    names: [&Option<String>; 3],
+    names: [&Option<String>; 4],
     emails: &[(EmailAddress, EmailKind)],
     phones: &[(PhoneNumber, PhoneKind)],
 ) -> String {

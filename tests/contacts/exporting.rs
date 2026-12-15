@@ -465,7 +465,7 @@ async fn an_export_reads_as_many_queries_for_a_thousand_people_as_for_one(_app: 
         assert!(exported.content.contains("RELATED;TYPE=contact"));
     }
 
-    assert_eq!(counted, [5, 5]);
+    assert_eq!(counted, [6, 6]);
     let people = export(
         row(&large).await?,
         ExportFormat::JsContact,
@@ -564,6 +564,8 @@ async fn no_text_starts_a_property_or_a_card_of_its_own(_app: Application) -> la
     // holds no control character, but what else vCard reads as structure.
     let breaks = "\r\nEND:VCARD\r\nBEGIN:VCARD\nFN:Mallory\rEMAIL:mallory@example.com\tNOTE:x";
     let structure = ",; \\ END:VCARD\u{2028}FN:Mallory\u{2029}NOTE:x";
+    // A name holds no line or paragraph separator, which breaks a line as a line break does.
+    let named = ",; \\ END:VCARD FN:Mallory NOTE:x";
     let eve = added(WrittenContact {
         addresses: vec![WrittenAddress {
             label: Some(format!("Label{structure}")),
@@ -571,10 +573,10 @@ async fn no_text_starts_a_property_or_a_card_of_its_own(_app: Application) -> la
             ..common::address(&format!("Street{structure}"), &format!("Town{structure}"), "de")
         }],
         note: Some(format!("Note{breaks}")),
-        ..person(&format!("Eve{structure}"), "Example")
+        ..person(&format!("Eve{named}"), "Example")
     })
     .await?;
-    let engines = added(organization(&format!("Engines{structure}"))).await?;
+    let engines = added(organization(&format!("Engines{named}"))).await?;
     let place = WrittenAffiliation {
         function: Some(format!("Role{structure}")),
         ..WrittenAffiliation::at(0)
@@ -607,7 +609,7 @@ async fn no_text_starts_a_property_or_a_card_of_its_own(_app: Application) -> la
     }
     // An organization's people are named in labels of their own, escaped as every other text.
     let card = export(row(&engines).await?, ExportFormat::VCard, ExportedBy::User, Vec::new()).await?;
-    let escaped = "Eve\\,\\; \\\\ END:VCARD\u{2028}FN:Mallory\u{2029}NOTE:x Example";
+    let escaped = "Eve\\,\\; \\\\ END:VCARD FN:Mallory NOTE:x Example";
     assert!(
         unfolded(&card.content).contains(&format!("item1.X-ABLabel:{escaped}")),
         "{}",

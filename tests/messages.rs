@@ -2,11 +2,12 @@
 //! the package's prefix.
 
 use laravel_rust_contacts::{
-    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, CONTACT_CHANGED, EMAIL_ADDRESS_LISTED_TWICE,
+    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, BIRTHDAY_IN_THE_FUTURE, CONTACT_CHANGED,
+    EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_LISTED_TWICE, EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED,
     EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
-    NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES, PEOPLE_EXPORTED,
-    PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE, ParseError,
-    TEXT_CONTROL_CHARACTER,
+    NAME_INVISIBLE_CHARACTER, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
+    ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PEOPLE_EXPORTED, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
+    PHONE_NUMBER_LISTED_TWICE, ParseError, TEXT_CONTROL_CHARACTER, WEB_ADDRESS_LISTED_TWICE,
 };
 
 #[test]
@@ -22,11 +23,13 @@ fn every_error_has_its_message_in_the_list() {
         (ParseError::PhoneNumberAmbiguous, "contacts_phone_number_ambiguous"),
         (ParseError::CountryCode, "contacts_country_code_unknown"),
         (ParseError::ExportFormat, "contacts_export_format_unknown"),
+        (ParseError::Birthday, "contacts_birthday_invalid"),
+        (ParseError::WebAddress, "contacts_web_address_invalid"),
     ] {
         assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
         assert_eq!(error.to_string(), error.message());
     }
-    assert_eq!(MESSAGES.len(), 32);
+    assert_eq!(MESSAGES.len(), 43);
 }
 
 #[test]
@@ -56,6 +59,16 @@ fn the_checks_of_a_change_have_their_messages_in_the_list() {
         (EXPORT_TOO_LARGE, "contacts_export_too_large"),
         (TEXT_CONTROL_CHARACTER, "contacts_text_control_character"),
         (NAME_TURNED_AROUND, "contacts_name_turned_around"),
+        (NAME_INVISIBLE_CHARACTER, "contacts_name_invisible_character"),
+        (BIRTHDAY_IN_THE_FUTURE, "contacts_birthday_in_the_future"),
+        (WEB_ADDRESS_LISTED_TWICE, "contacts_web_address_listed_twice"),
+        (
+            ORGANIZATION_WITHOUT_PERSONAL_DETAILS,
+            "contacts_organization_without_personal_details",
+        ),
+        (EMAIL_ADDRESS_NOT_LISTED, "contacts_email_address_not_listed"),
+        (EMAIL_ADDRESS_BLOCKED_ALREADY, "contacts_email_address_blocked_already"),
+        (EMAIL_ADDRESS_NOT_BLOCKED, "contacts_email_address_not_blocked"),
     ] {
         assert!(MESSAGES.contains(&(name, message)), "{name}");
     }

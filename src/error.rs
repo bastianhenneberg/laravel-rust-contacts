@@ -1,8 +1,8 @@
 use std::fmt;
 
 use crate::messages::{
-    COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, EXPORT_FORMAT_UNKNOWN, KIND_UNKNOWN, PHONE_NUMBER_AMBIGUOUS,
-    PHONE_NUMBER_INVALID, PHONE_NUMBER_WITHOUT_COUNTRY,
+    BIRTHDAY_INVALID, COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_INVALID, EXPORT_FORMAT_UNKNOWN, KIND_UNKNOWN,
+    PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_WITHOUT_COUNTRY, WEB_ADDRESS_INVALID,
 };
 
 /// Why a text isn't one of the package's values. It displays as its message, one of [`MESSAGES`](crate::MESSAGES).
@@ -34,6 +34,10 @@ pub enum ParseError {
     CountryCode,
     /// Not an [`ExportFormat`](crate::ExportFormat).
     ExportFormat,
+    /// Not a [`Birthday`](crate::Birthday).
+    Birthday,
+    /// Not a [`WebAddress`](crate::WebAddress).
+    WebAddress,
 }
 
 impl ParseError {
@@ -49,6 +53,8 @@ impl ParseError {
             Self::PhoneNumberAmbiguous => PHONE_NUMBER_AMBIGUOUS,
             Self::CountryCode => COUNTRY_CODE_UNKNOWN,
             Self::ExportFormat => EXPORT_FORMAT_UNKNOWN,
+            Self::Birthday => BIRTHDAY_INVALID,
+            Self::WebAddress => WEB_ADDRESS_INVALID,
         }
     }
 }

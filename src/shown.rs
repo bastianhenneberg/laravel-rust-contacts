@@ -115,7 +115,7 @@ pub(crate) async fn names_of(places: &[&Affiliation]) -> laravel::Result<HashMap
 }
 
 #[cfg(feature = "ui")]
-/// What a contact's form holds: its kind, names, lists and note.
+/// What a contact's form holds: its kind, names, a person's birthday and job title, lists and note.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsFields"))]
 pub(crate) struct Fields {
@@ -123,9 +123,14 @@ pub(crate) struct Fields {
     pub(crate) given_name: Option<PersonalText>,
     pub(crate) family_name: Option<PersonalText>,
     pub(crate) name: Option<PersonalText>,
+    /// In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+    pub(crate) birthday: Option<PersonalText>,
+    pub(crate) job_title: Option<PersonalText>,
     pub(crate) note: Option<PersonalText>,
     pub(crate) emails: Vec<ShownEmail>,
     pub(crate) phones: Vec<ShownPhone>,
+    /// The web addresses as the address book read them: only `http` and `https`, which a page may link to.
+    pub(crate) urls: Vec<PersonalText>,
     pub(crate) addresses: Vec<ShownAddress>,
 }
 
@@ -137,9 +142,12 @@ impl Fields {
             given_name: contact.given_name.clone(),
             family_name: contact.family_name.clone(),
             name: contact.name.clone(),
+            birthday: contact.birthday.map(|birthday| birthday.to_string().into()),
+            job_title: contact.job_title.clone(),
             note: contact.note.clone(),
             emails: contact.emails.iter().map(ShownEmail::of).collect(),
             phones: contact.phones.iter().map(ShownPhone::of).collect(),
+            urls: contact.urls.iter().map(|url| url.url.to_string().into()).collect(),
             addresses: contact.addresses.iter().map(ShownAddress::of).collect(),
         }
     }
@@ -347,9 +355,13 @@ pub(crate) struct ShownAffiliation {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsMerged"))]
 pub(crate) struct Preview {
     pub(crate) display_name: PersonalText,
+    /// In the extended form of ISO 8601, `1985-04-12`, or `--04-12` without the year.
+    pub(crate) birthday: Option<PersonalText>,
+    pub(crate) job_title: Option<PersonalText>,
     pub(crate) note: Option<PersonalText>,
     pub(crate) emails: Vec<ShownEmail>,
     pub(crate) phones: Vec<ShownPhone>,
+    pub(crate) urls: Vec<PersonalText>,
     pub(crate) addresses: Vec<ShownAddress>,
 }
 
@@ -358,6 +370,8 @@ impl Preview {
     pub(crate) fn of(merged: &Checked) -> Self {
         Self {
             display_name: merged.display_name.clone().into(),
+            birthday: merged.birthday.map(|birthday| birthday.to_string().into()),
+            job_title: merged.job_title.clone().map(PersonalText::from),
             note: merged.note.clone().map(PersonalText::from),
             emails: merged
                 .emails
@@ -372,6 +386,7 @@ impl Preview {
                 .iter()
                 .map(|(number, kind)| ShownPhone::number(number, *kind))
                 .collect(),
+            urls: merged.urls.iter().map(|url| url.to_string().into()).collect(),
             addresses: merged.addresses.iter().map(ShownAddress::checked).collect(),
         }
     }

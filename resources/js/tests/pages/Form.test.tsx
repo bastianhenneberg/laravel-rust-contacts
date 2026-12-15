@@ -53,6 +53,81 @@ describe.each(['de', 'en'])('Create and Edit (%s)', (locale) => {
         expect(store.mock.calls[0][1]).not.toHaveProperty('version');
     });
 
+    it('creates a person with a job title, a birthday without its year and web addresses', async () => {
+        inLocale(locale, '/crm/contacts/create');
+        render(<Create choices={choices} action="/crm/contacts" index="/crm/contacts" />);
+
+        await userEvent.type(screen.getByLabelText(t('contacts.form.family_name')), 'Lovelace');
+        await userEvent.type(screen.getByLabelText(t('contacts.form.job_title')), 'Analyst');
+        await userEvent.type(screen.getByLabelText(t('contacts.form.birthday_day')), '9');
+        await userEvent.selectOptions(screen.getByLabelText(t('contacts.form.birthday_month')), '4');
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.add_url') }));
+        await userEvent.type(screen.getByLabelText(t('contacts.form.url', { position: 1 })), 'ada.example');
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.store') }));
+
+        expect(store).toHaveBeenCalledWith(
+            '/crm/contacts',
+            expect.objectContaining({
+                kind: 'individual',
+                family_name: 'Lovelace',
+                job_title: 'Analyst',
+                birthday: '--04-09',
+                urls: ['ada.example'],
+            }),
+            expect.anything(),
+        );
+        expect(store.mock.calls[0][1]).not.toHaveProperty('birthday_day');
+    });
+
+    it('sends a birthday with its year, and none for an organization', async () => {
+        inLocale(locale, '/crm/contacts/7/edit');
+        render(
+            <Edit
+                contact={ada}
+                display_name="Ada Lovelace"
+                version={3}
+                kind_locked={false}
+                choices={choices}
+                action="/crm/contacts/7"
+                back="/crm/contacts/7"
+            />,
+        );
+
+        expect((screen.getByLabelText(t('contacts.form.birthday_year')) as HTMLInputElement).value).toBe('1815');
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.save') }));
+        expect(update).toHaveBeenLastCalledWith(
+            '/crm/contacts/7',
+            expect.objectContaining({
+                birthday: '1815-12-10',
+                urls: ['https://ada.example/', 'https://example.org/ada'],
+            }),
+            expect.anything(),
+        );
+
+        await userEvent.selectOptions(screen.getByLabelText(t('contacts.form.kind')), 'org');
+        expect(screen.queryByLabelText(t('contacts.form.job_title'))).toBeNull();
+        await userEvent.type(screen.getByLabelText(t('contacts.form.name')), 'Analytical Engines Ltd');
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.save') }));
+        expect(update).toHaveBeenLastCalledWith(
+            '/crm/contacts/7',
+            expect.objectContaining({ kind: 'org', birthday: '', job_title: '' }),
+            expect.anything(),
+        );
+    });
+
+    it('shows the error of the birthday', async () => {
+        inLocale(locale, '/crm/contacts/create');
+        render(<Create choices={choices} action="/crm/contacts" index="/crm/contacts" />);
+        store.mockImplementationOnce((_url, _data, options) =>
+            options?.onError?.({ birthday: 'Not a day.', 'urls.0': 'Not a page.' }),
+        );
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.add_url') }));
+        await userEvent.click(screen.getByRole('button', { name: t('contacts.form.store') }));
+
+        expect(await screen.findByText('Not a day.')).toBeTruthy();
+        expect(screen.getByText('Not a page.')).toBeTruthy();
+    });
+
     it('adds a postal address in the default country and removes an entry again', async () => {
         inLocale(locale, '/crm/contacts/create');
         render(<Create choices={choices} action="/crm/contacts" index="/crm/contacts" />);

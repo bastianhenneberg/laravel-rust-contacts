@@ -90,7 +90,7 @@ Eine Telefonnummer ohne Landesvorwahl gehört nach Deutschland, solange kein and
 laravel migrate
 ```
 
-Das legt `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations`,
+Das legt `contacts`, `contact_emails`, `contact_phones`, `contact_urls`, `contact_addresses`, `contact_affiliations`,
 `contact_merges` und `contact_email_blocks` an, auf PostgreSQL dazu die Erweiterung `pg_trgm`.
 
 ## 4. Benutzer anbinden
@@ -111,10 +111,19 @@ pub const UPDATE_CONTACTS: Permission = permission!("contacts.update");
 pub const DELETE_CONTACTS: Permission = permission!("contacts.delete");
 pub const MERGE_CONTACTS: Permission = permission!("contacts.merge");
 pub const EXPORT_CONTACTS: Permission = permission!("contacts.export");
+pub const BLOCK_CONTACT_EMAILS: Permission = permission!("contacts.block");
 
 pub const CONTACTS: PermissionGroup = PermissionGroup::new(
     "permissions.groups.contacts",
-    &[VIEW_CONTACTS, CREATE_CONTACTS, UPDATE_CONTACTS, DELETE_CONTACTS, MERGE_CONTACTS, EXPORT_CONTACTS],
+    &[
+        VIEW_CONTACTS,
+        CREATE_CONTACTS,
+        UPDATE_CONTACTS,
+        DELETE_CONTACTS,
+        MERGE_CONTACTS,
+        EXPORT_CONTACTS,
+        BLOCK_CONTACT_EMAILS,
+    ],
 );
 
 impl ContactsUser for User {
@@ -126,6 +135,7 @@ impl ContactsUser for User {
             ContactAbility::Delete => &DELETE_CONTACTS,
             ContactAbility::Merge => &MERGE_CONTACTS,
             ContactAbility::Export => &EXPORT_CONTACTS,
+            ContactAbility::Block => &BLOCK_CONTACT_EMAILS,
             _ => return Ok(false),
         };
         self.has_permission(permission).await
@@ -226,6 +236,8 @@ nicht speichern, und zwei Schreibweisen desselben Werts sind ein Wert:
 | `EmailAddress` | RFC 5321/5322, RFC 6531, UTS #46 | `Taylor@Bücher.DE` ist `Taylor@bücher.de`, in ASCII `Taylor@xn--bcher-kva.de` |
 | `PhoneNumber` | E.164, RFC 3966, Metadaten von libphonenumber | `040 123456` und `+49 (0) 40 123456` sind in Deutschland beide `+4940123456` |
 | `CountryCode` | ISO 3166-1 alpha-2 | `de` ist `DE`; `XX` und `XK` werden abgelehnt |
+| `Birthday` | vCard 4.0 `BDAY` (RFC 6350), ISO 8601 | `1985-04-12` und `19850412` sind ein Tag; `--04-12` ist ein Tag ohne Jahr; `1985-02-29` wird abgelehnt |
+| `WebAddress` | WHATWG URL Standard | `example.com/Ada` ist `https://example.com/Ada`; `javascript:`, `data:`, `ftp:` und ein Benutzername oder Passwort werden abgelehnt |
 
 `EmailAddress` schreibt ein Domain-Label nur dann in Unicode, wenn es bei den Schriften bleibt, die UTS #39 „highly
 restrictive“ nennt, und nicht wie ein ASCII-Label aussieht, etwa `раураӏ` ganz in Kyrillisch; jedes andere, etwa
@@ -236,14 +248,14 @@ annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht ei
 ## Kontakte in der Datenbank der Anwendung
 
 `ContactsServiceProvider` nimmt die Tabellen in die Migrationen der Anwendung auf: `contacts` sowie `contact_emails`,
-`contact_phones` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner Position,
-`contact_affiliations` mit den Personen der Unternehmen, `contact_merges` mit den Schlüsseln zusammengeführter
+`contact_phones`, `contact_urls` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner
+Position, `contact_affiliations` mit den Personen der Unternehmen, `contact_merges` mit den Schlüsseln zusammengeführter
 Kontakte und `contact_email_blocks` mit den Adressen, an die keine Mail mehr geht (siehe [Gesperrte
-Adressen](#gesperrte-adressen)). Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die
-Migration die Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen Datenbanknutzer mit dem
-Recht `CREATE` auf die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm` eine vertrauenswürdige
-Erweiterung, die keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die Anwendung nur liest und
-schreibt, wird abgelehnt.
+Adressen](#gesperrte-adressen)). Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf
+PostgreSQL legt die Migration die Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen
+Datenbanknutzer mit dem Recht `CREATE` auf die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm`
+eine vertrauenswürdige Erweiterung, die keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die
+Anwendung nur liest und schreibt, wird abgelehnt.
 
 ```rust
 providers.add(ContactsServiceProvider::new().default_country(CountryCode::parse("AT")?));
@@ -324,22 +336,39 @@ Kontakte nur über diese Funktionen schreiben: Sie pflegen die Spalten, aus dene
 
 Ein Text hält kein Steuerzeichen, etwa NUL, das PostgreSQL nicht speichern kann, oder ein Escape, auf das ein Terminal
 reagiert: `422` mit `contacts_text_control_character` unter seinem Feld. Eine Notiz und die Zusatzzeile einer Anschrift
-behalten ihre Zeilenumbrüche und Tabs. Ein Name, einer Person wie eines Unternehmens, hält auch keine Bidi-Einbettung,
--Überschreibung oder -Isolierung (U+202A bis U+202E, U+2066 bis U+2069), die ihn als anderen Namen zeigte:
-`contacts_name_turned_around`. NUL und Leerzeichen an beiden Enden eines Texts aus einer Anfrage schneidet das Framework
-ab, wie Laravels `TrimStrings`.
+behalten ihre Zeilenumbrüche und Tabs. Ein Name, einer Person wie eines Unternehmens, und eine Position halten auch
+keine Bidi-Einbettung, -Überschreibung oder -Isolierung (U+202A bis U+202E, U+2066 bis U+2069), die sie als anderen
+Namen zeigte: `contacts_name_turned_around`. Ebenso wenig ein Zeichen, das man nicht sieht, etwa ein Leerzeichen der
+Breite null, einen Wortverbinder, einen weichen Trennstrich, einen Zeilentrenner oder einen Hangul-Füller, und sie
+bestehen nicht nur aus Zeichen, die für sich nichts zeigen: `contacts_name_invisible_character`. Der Verbinder und der
+Nicht-Verbinder der Breite null bleiben, weil persische und indische Namen und Emoji sie brauchen (UAX #31), und eine
+Suche übergeht sie: `Ma\u{200D}ria` wird mit `maria` gefunden. NUL und Leerzeichen an beiden Enden eines Texts aus einer
+Anfrage schneidet das Framework ab, wie Laravels `TrimStrings`.
+
+Eine Person hat einen Geburtstag (`birthday`) und eine Position (`job_title`), ein Unternehmen keins von beiden
+(`contacts_organization_without_personal_details` unter dem Feld, dazu eine Prüfung in der Datenbank). Ein Geburtstag
+ist ein Tag, den es gibt, mit oder ohne Jahr, nie in der Zukunft (`contacts_birthday_invalid`,
+`contacts_birthday_in_the_future`); die Datenbank hält ihn in seiner Form, als `1985-04-12` oder `--04-12`. Jeder
+Kontakt hat bis zu 20 Webadressen in `urls`, die erste seine Website, jede eine `WebAddress`
+(`contacts_web_address_invalid`, `contacts_web_address_listed_twice` unter `urls.{index}`). Eine Webadresse hält kein
+Leer-, Steuer- oder unsichtbares Zeichen: Ein unsichtbares im Host verschwände auf dem Weg zu seinem Punycode, und die
+Adresse zeigte, wohin sie nicht führt. Eine gespeicherte Adresse, die keine ist, an diesen Funktionen vorbei
+geschrieben, wird nicht geladen. Die Suche findet auch die Position; eine Zusammenführung behält Geburtstag und Position
+des bleibenden Kontakts, nimmt die des anderen nur, wo er keine hat, und gewinnt die Webadressen, die nur der andere
+hat.
 
 ### Exportieren
 
 `export(contact, format, by, sections)` schreibt alles, was das Adressbuch über einen Kontakt weiß, in eine Datei, für
-eine Auskunft (DSGVO Art. 15) oder die Mitnahme der Daten (Art. 20): Namen, E-Mail-Adressen, Telefonnummern und
-Anschriften mit ihrer Art und in ihrer Reihenfolge, die Notiz, bei einer Person ihre Unternehmen mit der Funktion
-dort, bei einem Unternehmen seine Personen, und die UIDs der in ihn zusammengeführten Kontakte. `ExportFormat::VCard`
-schreibt vCard 4.0 (RFC 6350, mit den Anschriftsarten aus RFC 9554 und dem Ländercode aus RFC 8605),
-`ExportFormat::JsContact` schreibt JSContact (RFC 9553), beide so abgebildet, wie RFC 9555 das eine ins andere
-übersetzt; die beiden sagen also dasselbe, nur einen Zeilenumbruch schreibt die vCard wie RFC 6350 als `\n`, auch
-einen als `\r\n` geschriebenen. Der Export eines Unternehmens hält höchstens `PEOPLE_EXPORTED` (10.000)
-Personen: Eines mit mehr wird abgelehnt, `422` mit `contacts_export_too_large` unter `id`.
+eine Auskunft (DSGVO Art. 15) oder die Mitnahme der Daten (Art. 20): Namen, bei einer Person Geburtstag (`BDAY`, in
+JSContact `anniversaries`) und Position (`TITLE`, `titles`), E-Mail-Adressen, Telefonnummern, Webadressen (`URL`,
+`links`) und Anschriften mit ihrer Art und in ihrer Reihenfolge, die Notiz, bei einer Person ihre Unternehmen mit der
+Funktion dort, bei einem Unternehmen seine Personen, und die UIDs der in ihn zusammengeführten Kontakte.
+`ExportFormat::VCard` schreibt vCard 4.0 (RFC 6350, mit den Anschriftsarten aus RFC 9554 und dem Ländercode aus RFC
+8605), `ExportFormat::JsContact` schreibt JSContact (RFC 9553), beide so abgebildet, wie RFC 9555 das eine ins andere
+übersetzt; die beiden sagen also dasselbe, nur einen Zeilenumbruch schreibt die vCard wie RFC 6350 als `\n`, auch einen
+als `\r\n` geschriebenen. Der Export eines Unternehmens hält höchstens `PEOPLE_EXPORTED` (10.000) Personen: Eines mit
+mehr wird abgelehnt, `422` mit `contacts_export_too_large` unter `id`.
 
 Was die Anwendung über den Kontakt jenseits des Adressbuchs weiß, kommt aus `ContactsUser::export_sections`, jeder
 `ExportSection::new(title, lines)` eine eigene Notiz in der Datei, etwa „Kunde K-10023“ mit den Konditionen des
@@ -370,8 +399,17 @@ eine Auskunft nehmen Sie sie in `ContactsUser::export_sections` auf.
 in ASCII, Buchstaben zusammengesetzt nach Unicode NFC), nicht die Adresse selbst: Die Liste beantwortet, ob eine Adresse
 gesperrt ist, ohne eine zu nennen. Der Hash hat kein Salz, damit sich eine Adresse nachschlagen lässt; er ist pseudonym,
 nicht anonym. Die Sperre bleibt nach dem Löschen des Kontakts aus berechtigtem Interesse, damit eine Adresse, deren
-Inhaber widersprochen hat, nicht wieder angeschrieben wird (DSGVO Art. 17 Abs. 3 und Art. 21). Eine Sperre aufzuheben
-gehört nicht zu dieser Version.
+Inhaber widersprochen hat, nicht wieder angeschrieben wird (DSGVO Art. 17 Abs. 3 und Art. 21).
+
+Wer `Block` darf, sperrt eine Adresse eines Kontakts von Hand, etwa wenn ihr Inhaber am Telefon widersprochen hat, mit
+`block_email_of(contact, &address, reason)`, und hebt die Sperre mit `unblock_email_of(contact, &address)` auf, auf der
+Seite des Kontakts, über `POST` und `DELETE /contacts/{contact}/email-blocks` und über die MCP-Werkzeuge
+`contacts_block_email` und `contacts_unblock_email`. Der Kontakt wird zuerst gesperrt, und die Adresse muss eine sein,
+die er führt (`contacts_email_address_not_listed`); eine schon gesperrte oder nicht gesperrte Adresse wird unter
+`address` abgelehnt (`contacts_email_address_blocked_already`, `contacts_email_address_not_blocked`). Der Grund ist
+einer aus `BlockReason`, nie freier Text, denn ein Grund in Worten trüge personenbezogene Daten in die Liste.
+`EmailBlocked` und `EmailUnblocked` kommen mit dem Schlüssel des Kontakts und der Sperre in derselben Transaktion:
+Schreiben Sie sie dort ins Audit-Log und nennen Sie die Adresse über `EmailBlock::address_hash`, nicht die Adresse.
 
 ## Wer was darf
 
@@ -407,6 +445,8 @@ routing.web(|route| {
 | `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; der Body nennt die `version` |
 | `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
 | `GET` | `/contacts/{contact}/export` | `View`, `Export` | der Kontakt als Datei: vCard (`format=vcard`, die Vorgabe) oder JSContact (`format=jscontact`, sonst `422`), benannt `contact-{id}.vcf` oder `.json`, mit `Cache-Control: no-store` |
+| `POST` | `/contacts/{contact}/email-blocks` | `View`, `Block` | `201` mit der Sperre der `address` aus dem Body, einer, die der Kontakt führt, für ihren `reason` |
+| `DELETE` | `/contacts/{contact}/email-blocks` | `View`, `Block` | `204`, nachdem die Sperre der `address` aus dem Body aufgehoben ist |
 | `GET` | `/contacts/{contact}/people` | `View` | die Personen eines Unternehmens, 25 je Seite; keine bei einer Person |
 | `PUT` | `/contacts/{contact}/people/{person}` | `View`, `Update` | der Platz der Person im Unternehmen, aus einer `WrittenAffiliation` |
 | `DELETE` | `/contacts/{contact}/people/{person}` | `View`, `Update` | `204` |
@@ -479,6 +519,8 @@ impl ContactsUser for User {
 | `contacts_people` | `View` | `id`, `page` | die Personen eines Unternehmens, seitenweise wie bei `contacts_list` |
 | `contacts_affiliate` | `View`, `Update` | `id` (das Unternehmen), `person`, `function`, `position` | der Platz der Person |
 | `contacts_unaffiliate` | `View`, `Update` | `id` (das Unternehmen), `person` | `removed` |
+| `contacts_block_email` | `View`, `Block` | `id`, `address`, `reason` (`bounce`, `complaint`, `sending_failure` oder `other`) | die Sperre |
+| `contacts_unblock_email` | `View`, `Block` | `id`, `address` | `unblocked`, die Sperre, wie sie war |
 
 Jedes Werkzeug antwortet in der Reihenfolge der Routen: Es fehlt, solange das Adressbuch ausgeschaltet ist; dann „Sie
 dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`, ein
@@ -494,10 +536,11 @@ Werkzeug setzt ein, wie viele Einträge eine Seite hat.
 ### Personenbezogene Daten im MCP-Protokoll
 
 laravel-rust-mcp-access schreibt jeden Aufruf eines Werkzeugs, das etwas ändert, in sein Protokoll, mit den Argumenten,
-die sein Schema nennt: Namen, E-Mail-Adressen, Telefonnummern, Anschriften und den Anfang einer Notiz eines Kontakts.
-Sie bleiben dort auch nach dem Löschen des Kontakts, bis die Anwendung das Protokoll aufräumt. Nennen Sie dieses
-Protokoll im Verzeichnis der Verarbeitungstätigkeiten (DSGVO Art. 30) und in den Informationen an die Betroffenen, und
-bewahren Sie es nicht länger auf, als Sie es brauchen.
+die sein Schema nennt: Namen, Geburtstag und Position, E-Mail-Adressen, Telefonnummern, Webadressen, Anschriften und den
+Anfang einer Notiz eines Kontakts sowie die E-Mail-Adresse einer Sperre. Sie bleiben dort auch nach dem Löschen des
+Kontakts, bis die Anwendung das Protokoll aufräumt. Nennen Sie dieses Protokoll im Verzeichnis der
+Verarbeitungstätigkeiten (DSGVO Art. 30) und in den Informationen an die Betroffenen, und bewahren Sie es nicht länger
+auf, als Sie es brauchen.
 
 ## Seiten
 
@@ -574,45 +617,40 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
 
 - Ein Export liest die Listen eines Kontakts nacheinander, nicht in einem Schnappschuss: Das Framework bietet für eine
   Transaktion keine Isolationsstufe wie `REPEATABLE READ` an, eine Änderung im selben Moment kann also nur in einem Teil
-  der Listen stehen. Nach der Änderung noch einmal exportieren.
-- Ein Text enthält kein Steuerzeichen, ein Name kein Bidi-Steuerzeichen: Daten von anderswo, die welche haben, etwa aus
-  einem älteren Adressbuch, werden unter dem Feld abgelehnt (`contacts_text_control_character`,
-  `contacts_name_turned_around`), bis sie bereinigt sind. Zeilenumbrüche und Tabs bleiben in einer Notiz und der
-  Zusatzzeile einer Anschrift.
-- Auf PostgreSQL nutzt eine Suche einen Trigramm-Index. MySQL, MariaDB und SQLite haben keinen Index für eine Suche
-  innerhalb von Wörtern und lesen jeden Kontakt; bei Zehntausenden Kontakten PostgreSQL nehmen.
-- Kontakte werden nach ihren gefalteten Namen in der Sortierung der Datenbank geordnet: Namen mit Satzzeichen oder in
-  verschiedenen Schriften können auf einer anderen Datenbank anders stehen.
-- Ein kyrillisches Label, das wie ein ASCII-Label aussieht, erscheint unter einer kyrillischen Top-Level-Domain in
-  Unicode, wie Browser es zeigen: `a@раураӏ.com.рф` erscheint als `a@раураӏ.com.рф` und liest sich wie `paypal.com`
-  mit `.рф` dahinter.
-- `EmailAddress` lehnt eine Art Adresse ab, die die `email`-Regel des Frameworks annimmt: eine mit einem Zeichen, das
-  man nicht sieht oder das den Text umdreht, etwa ein Leerzeichen ohne Breite oder ein Rechts-nach-links-Override, weil
-  sie als andere Adresse erschiene.
-- `PhoneNumber` liest nur ASCII-Ziffern: Ziffern voller Breite (`０４０`) und arabisch-indische Ziffern (`٠٤٠`), die
-  libphonenumber selbst liest, lehnt phonenumber 0.3.10 ab.
-- Eine mit `00` gewählte Telefonnummer wird als mehrdeutig abgelehnt, wenn sie zwei verschiedene Nummern in Gebrauch
-  ergibt: Wo die internationale Vorwahl des Standardlands eine Ziffer des Netzbetreibers mitnimmt oder nicht `00`
-  ist, etwa in Kolumbien und Nigeria (`009`), Guyana und der Mongolei (`001`), Hongkong, Thailand, Singapur,
-  Kambodscha, Indonesien, Brasilien, Südkorea oder Taiwan, kann `001 212 …` `+1 212 …` oder `+212 …` sein. Mit `+`
-  geschrieben wird sie gelesen. Anderswo, Europa eingeschlossen, wird so keine Nummer in Gebrauch abgelehnt.
-- Die erste gelesene Telefonnummer lädt die Metadaten von libphonenumber, was etwa 100 ms dauert; jede weitere dauert
-  Mikrosekunden.
-- Eine Zusammenführung oder Löschung einer Person liest auf einer zweiten Verbindung des Pools, auf dem Schreib-Server
-  und außerhalb ihrer Transaktion, bei welchen Unternehmen die Person einen Platz hat, und sperrt diese Unternehmen vor
-  der Person. Mit `DB_MAX_CONNECTIONS=1`, oder wenn innerhalb einer Sekunde oder der Wartezeit des Pools keine andere
-  Verbindung frei wird, sperrt sie nur die Kontakte, die sie nennt, wie 0.1.1: Zwei gleichzeitige Änderungen an den
-  Plätzen der Person können dann über die MCP-Werkzeuge, deren Transaktion nicht wiederholt wird, auf MariaDB scheitern
-  („record has changed since last read“) oder auf MySQL in einer Verklemmung enden; die Routen wiederholen sie. Ein Pool
-  mit mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das.
-- Ziehen die Plätze einer Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie
-  wartet, etwa weil ein Unternehmen nach dem anderen in das nächste zusammengeführt wird, sperrt die Änderung sie drei
-  Runden lang und wird dann mit `409` beantwortet (`Stale`, `contacts_contact_changed`), um sie noch einmal zu machen.
-  Auf MySQL und MariaDB kann ein Platz nicht mehr ziehen, sobald die Person gesperrt ist; das braucht also PostgreSQL.
-  Auf ein Unternehmen, das sich erst nach der Sperre der Personen zeigt, wartet sie nicht, weil jemand, der dort einen
-  Platz bekommt, auf die Person wartet: Solange eine andere Änderung es hält, wird sie ebenso mit `409` beantwortet.
-  Über die MCP-Werkzeuge antworten beide wie eine Änderung auf einer älteren Version, mit `contacts_contact_changed`
-  unter `version`.
+  der Listen stehen. Nach der Änderung noch einmal exportieren. - Ein Text enthält kein Steuerzeichen, ein Name kein
+  Bidi-Steuerzeichen und kein unsichtbares Zeichen: Daten von anderswo, die welche haben, etwa aus einem älteren
+  Adressbuch, werden unter dem Feld abgelehnt (`contacts_text_control_character`, `contacts_name_turned_around`,
+  `contacts_name_invisible_character`), bis sie bereinigt sind. Zeilenumbrüche und Tabs bleiben in einer Notiz und der
+  Zusatzzeile einer Anschrift. - Auf PostgreSQL nutzt eine Suche einen Trigramm-Index. MySQL, MariaDB und SQLite haben
+  keinen Index für eine Suche innerhalb von Wörtern und lesen jeden Kontakt; bei Zehntausenden Kontakten PostgreSQL
+  nehmen. - Kontakte werden nach ihren gefalteten Namen in der Sortierung der Datenbank geordnet: Namen mit Satzzeichen
+  oder in verschiedenen Schriften können auf einer anderen Datenbank anders stehen. - Ein kyrillisches Label, das wie
+  ein ASCII-Label aussieht, erscheint unter einer kyrillischen Top-Level-Domain in Unicode, wie Browser es zeigen:
+  `a@раураӏ.com.рф` erscheint als `a@раураӏ.com.рф` und liest sich wie `paypal.com` mit `.рф` dahinter. - `EmailAddress`
+  lehnt eine Art Adresse ab, die die `email`-Regel des Frameworks annimmt: eine mit einem Zeichen, das man nicht sieht
+  oder das den Text umdreht, etwa ein Leerzeichen ohne Breite oder ein Rechts-nach-links-Override, weil sie als andere
+  Adresse erschiene. - `PhoneNumber` liest nur ASCII-Ziffern: Ziffern voller Breite (`０４０`) und arabisch-indische
+  Ziffern (`٠٤٠`), die libphonenumber selbst liest, lehnt phonenumber 0.3.10 ab. - Eine mit `00` gewählte Telefonnummer
+  wird als mehrdeutig abgelehnt, wenn sie zwei verschiedene Nummern in Gebrauch ergibt: Wo die internationale Vorwahl
+  des Standardlands eine Ziffer des Netzbetreibers mitnimmt oder nicht `00` ist, etwa in Kolumbien und Nigeria (`009`),
+  Guyana und der Mongolei (`001`), Hongkong, Thailand, Singapur, Kambodscha, Indonesien, Brasilien, Südkorea oder
+  Taiwan, kann `001 212 …` `+1 212 …` oder `+212 …` sein. Mit `+` geschrieben wird sie gelesen. Anderswo, Europa
+  eingeschlossen, wird so keine Nummer in Gebrauch abgelehnt. - Die erste gelesene Telefonnummer lädt die Metadaten von
+  libphonenumber, was etwa 100 ms dauert; jede weitere dauert Mikrosekunden. - Eine Zusammenführung oder Löschung einer
+  Person liest auf einer zweiten Verbindung des Pools, auf dem Schreib-Server und außerhalb ihrer Transaktion, bei
+  welchen Unternehmen die Person einen Platz hat, und sperrt diese Unternehmen vor der Person. Mit
+  `DB_MAX_CONNECTIONS=1`, oder wenn innerhalb einer Sekunde oder der Wartezeit des Pools keine andere Verbindung frei
+  wird, sperrt sie nur die Kontakte, die sie nennt, wie 0.1.1: Zwei gleichzeitige Änderungen an den Plätzen der Person
+  können dann über die MCP-Werkzeuge, deren Transaktion nicht wiederholt wird, auf MariaDB scheitern („record has
+  changed since last read“) oder auf MySQL in einer Verklemmung enden; die Routen wiederholen sie. Ein Pool mit
+  mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das. - Ziehen die Plätze einer
+  Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie wartet, etwa weil ein
+  Unternehmen nach dem anderen in das nächste zusammengeführt wird, sperrt die Änderung sie drei Runden lang und wird
+  dann mit `409` beantwortet (`Stale`, `contacts_contact_changed`), um sie noch einmal zu machen. Auf MySQL und MariaDB
+  kann ein Platz nicht mehr ziehen, sobald die Person gesperrt ist; das braucht also PostgreSQL. Auf ein Unternehmen,
+  das sich erst nach der Sperre der Personen zeigt, wartet sie nicht, weil jemand, der dort einen Platz bekommt, auf die
+  Person wartet: Solange eine andere Änderung es hält, wird sie ebenso mit `409` beantwortet. Über die MCP-Werkzeuge
+  antworten beide wie eine Änderung auf einer älteren Version, mit `contacts_contact_changed` unter `version`.
 
 ## Entwickeln
 

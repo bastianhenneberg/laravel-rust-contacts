@@ -10,7 +10,7 @@ use crate::folding::fold;
 use crate::messages::{MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF};
 use crate::reading::{loaded, with_lists};
 use crate::writing::{ATTEMPTS, contact_row, insert_channels, lock_with_their_organizations, unchanged_since};
-use crate::written::{Checked, CheckedAddress, Names};
+use crate::written::{About, Checked, CheckedAddress, Lists, Names};
 use crate::{
     Affiliation, Contact, ContactAddress, ContactId, ContactKind, EmailAddress, EmailKind, PersonalText, Seen,
 };
@@ -20,10 +20,10 @@ use crate::{
 ///
 /// Nothing either holds is lost:
 ///
-/// - A name `into` leaves empty comes from `from`; a note of `from` is added below the note of `into`, after a line
-///   `---`, unless both notes are the same.
-/// - `into` keeps its email addresses, phone numbers and postal addresses first, in their order, and gets those of
-///   `from` that it doesn't have yet. Its lists may grow longer than [`update`](crate::update) accepts.
+/// - A name, a person's birthday or job title `into` leaves empty comes from `from`; a note of `from` is added below
+///   the note of `into`, after a line `---`, unless both notes are the same.
+/// - `into` keeps its email addresses, phone numbers, web addresses and postal addresses first, in their order, and
+///   gets those of `from` that it doesn't have yet. Its lists may grow longer than [`update`](crate::update) accepts.
 /// - The places of a person at organizations, or the people of an organization, move to `into`. Where both have one at
 ///   the same organization or with the same person, the one of `into` stays and gets the function of the other when
 ///   it has none; the people of `from` come after those of `into`.
@@ -76,7 +76,7 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
         let checked = merged(&from_contact, &into_contact);
         let row = contact_row(&checked).set("version", col("version") + 1);
         db::table("contacts").filter(col("id").eq(into.id)).update(row).await?;
-        for table in ["contact_emails", "contact_phones", "contact_addresses"] {
+        for table in ["contact_emails", "contact_phones", "contact_urls", "contact_addresses"] {
             db::table(table).filter(col("contact_id").eq(into.id)).delete().await?;
         }
         insert_channels(into.id, &checked).await?;
@@ -131,6 +131,12 @@ pub(crate) fn merged(from: &Contact, into: &Contact) -> Checked {
             phones.push((phone.number.clone(), phone.kind));
         }
     }
+    let mut urls = Vec::new();
+    for url in into.urls.iter().chain(from.urls.iter()) {
+        if !urls.contains(&url.url) {
+            urls.push(url.url.clone());
+        }
+    }
     let mut addresses: Vec<CheckedAddress> = Vec::new();
     for address in into.addresses.iter().chain(from.addresses.iter()) {
         if !addresses.iter().any(|kept| same_place(kept, address)) {
@@ -145,10 +151,17 @@ pub(crate) fn merged(from: &Contact, into: &Contact) -> Checked {
             family_name: either(&into.family_name, &from.family_name),
             name: either(&into.name, &from.name),
         },
-        note,
-        emails,
-        phones,
-        addresses,
+        About {
+            birthday: into.birthday.or(from.birthday),
+            job_title: either(&into.job_title, &from.job_title),
+            note,
+        },
+        Lists {
+            emails,
+            phones,
+            urls,
+            addresses,
+        },
     )
 }
 

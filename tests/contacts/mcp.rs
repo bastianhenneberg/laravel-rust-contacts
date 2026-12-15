@@ -6,21 +6,22 @@ use laravel::event;
 use laravel::feature;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
-    CONTACT_CHANGED, ContactAbility, ContactExported, ContactId, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN,
-    MESSAGES, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, PER_PAGE, TEXT_CONTROL_CHARACTER, WrittenAffiliation,
-    address_book, affiliate, find,
+    CONTACT_CHANGED, ContactAbility, ContactExported, ContactId, EMAIL_ADDRESS_BLOCKED_ALREADY,
+    EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN, MESSAGES,
+    NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, PER_PAGE, TEXT_CONTROL_CHARACTER, WrittenAffiliation, address_book,
+    affiliate, find,
 };
 use serde_json::Value;
 
 use crate::common::mcp::{
     FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp, rpc, token,
 };
-use crate::common::{User, ada, added, count, organization, person, reads_their_organizations, recording};
+use crate::common::{self, User, ada, added, count, organization, person, reads_their_organizations, recording};
 
 /// Every tool, with the ability it needs besides `View` and arguments that don't pass, for the organization
 /// `organization` and the person `person`.
 fn every_tool(organization: ContactId, person: ContactId) -> Vec<(&'static str, ContactAbility, Value)> {
-    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+    use ContactAbility::{Block, Create, Delete, Export, Merge, Update, View};
     vec![
         ("contacts_list", View, json!({ "kind": "nobody" })),
         ("contacts_show", View, json!({ "id": "x" })),
@@ -56,6 +57,16 @@ fn every_tool(organization: ContactId, person: ContactId) -> Vec<(&'static str, 
             Update,
             json!({ "id": organization, "person": "x" }),
         ),
+        (
+            "contacts_block_email",
+            Block,
+            json!({ "id": organization, "address": "office@engines.example", "reason": "spite" }),
+        ),
+        (
+            "contacts_unblock_email",
+            Block,
+            json!({ "id": organization, "address": "not an address" }),
+        ),
     ]
 }
 
@@ -88,12 +99,12 @@ async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::R
 
 #[laravel::test(app = create_mcp)]
 async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: Application) -> laravel::Result<()> {
-    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+    use ContactAbility::{Block, Create, Delete, Export, Merge, Update, View};
     let engines = added(organization("Analytical Engines Ltd")).await?;
     let lovelace = added(ada()).await?;
     let nobody = token(&User::may_do(&[]).await?).await?;
     let viewer = token(&User::may_do(&[View]).await?).await?;
-    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export]).await?).await?;
+    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export, Block]).await?).await?;
     let robot = token(&User::robot().await?).await?;
 
     for (tool, ability, arguments) in every_tool(engines.id, lovelace.id) {
@@ -125,6 +136,14 @@ async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: App
         ("contacts_people", json!({ "id": engines.id })),
         ("contacts_affiliate", json!({ "id": engines.id, "person": lovelace.id })),
         ("contacts_export", json!({ "id": lovelace.id })),
+        (
+            "contacts_block_email",
+            json!({ "id": lovelace.id, "address": "ada@example.com", "reason": "bounce" }),
+        ),
+        (
+            "contacts_unblock_email",
+            json!({ "id": lovelace.id, "address": "ada@example.com" }),
+        ),
     ] {
         assert_eq!(refused(&app, &without_view, tool, arguments).await, FORBIDDEN, "{tool}");
     }
@@ -175,6 +194,14 @@ async fn a_missing_contact_is_not_found_before_the_other_arguments_are_read(app:
         ("contacts_affiliate", json!({ "id": engines.id, "person": missing })),
         ("contacts_unaffiliate", json!({ "id": missing, "person": lovelace.id })),
         ("contacts_unaffiliate", json!({ "id": engines.id, "person": missing })),
+        (
+            "contacts_block_email",
+            json!({ "id": missing, "address": "ada@example.com", "reason": "bounce" }),
+        ),
+        (
+            "contacts_unblock_email",
+            json!({ "id": missing, "address": "ada@example.com" }),
+        ),
     ] {
         assert_eq!(refused(&app, &admin, tool, arguments).await, NOT_FOUND, "{tool}");
     }
@@ -201,6 +228,8 @@ async fn arguments_that_dont_pass_are_named_by_their_field(app: Application) -> 
         ("contacts_people", "page", None),
         ("contacts_affiliate", "position", None),
         ("contacts_unaffiliate", "person", None),
+        ("contacts_block_email", "reason", None),
+        ("contacts_unblock_email", "address", None),
     ] {
         let arguments = every_tool(engines.id, lovelace.id)
             .into_iter()
@@ -510,6 +539,41 @@ async fn a_person_is_placed_at_an_organization_and_removed(app: Application) -> 
 }
 
 #[laravel::test(app = create_mcp)]
+async fn an_address_is_blocked_and_unblocked_for_someone_who_may(app: Application) -> laravel::Result<()> {
+    let lovelace = added(ada()).await?;
+    let blocker = token(&User::may_do(&[ContactAbility::View, ContactAbility::Block]).await?).await?;
+    let updater = token(&User::may_do(&[ContactAbility::View, ContactAbility::Update]).await?).await?;
+    let blocking = json!({ "id": lovelace.id, "address": "ADA@example.com", "reason": "complaint" });
+
+    assert_eq!(
+        refused(&app, &updater, "contacts_block_email", blocking.clone()).await,
+        FORBIDDEN
+    );
+    let block = done(&app, &blocker, "contacts_block_email", blocking.clone()).await;
+    assert_eq!(
+        (block["address"].clone(), block["reason"].clone()),
+        (json!("ada@example.com"), json!("complaint"))
+    );
+    let rows: Vec<String> = db::table("contact_email_blocks").pluck("reason").await?;
+    assert_eq!(rows, ["complaint"]);
+    let again = invalid(&app, &blocker, "contacts_block_email", blocking).await;
+    assert_eq!(again["address"], json!([EMAIL_ADDRESS_BLOCKED_ALREADY]));
+    let other = json!({ "id": lovelace.id, "address": "bob@example.com", "reason": "bounce" });
+    let unlisted = invalid(&app, &blocker, "contacts_block_email", other).await;
+    assert_eq!(unlisted["address"], json!([EMAIL_ADDRESS_NOT_LISTED]));
+
+    let unblocking = json!({ "id": lovelace.id, "address": "ada@example.com" });
+    let lifted = done(&app, &blocker, "contacts_unblock_email", unblocking.clone()).await;
+    assert_eq!(lifted["unblocked"]["reason"], json!("complaint"));
+    assert_eq!(count("contact_email_blocks").await?, 0);
+    let again = invalid(&app, &blocker, "contacts_unblock_email", unblocking).await;
+    assert_eq!(again["address"], json!([EMAIL_ADDRESS_NOT_BLOCKED]));
+    assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(1));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
 async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Result<()> {
     let admin = token(&User::admin().await?).await?;
 
@@ -517,7 +581,7 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
     response.assert_ok();
     let tools = response.json()["result"]["tools"].clone();
     let tools = tools.as_array().cloned().unwrap_or_default();
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 12);
     let list = tools
         .iter()
         .find(|tool| tool["name"] == json!("contacts_list"))
@@ -570,7 +634,7 @@ async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()
     assert_eq!(answer.json()["error"]["message"], json!("Unknown tool: contacts_show"));
 
     feature::activate(address_book).await?;
-    assert_eq!(listed(&app, &admin).await.len(), 10);
+    assert_eq!(listed(&app, &admin).await.len(), 12);
     let shown = call(&app, &admin, "contacts_show", json!({ "id": lovelace.id })).await;
     assert_eq!(shown["isError"], json!(false));
 
@@ -579,11 +643,11 @@ async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()
 
 #[laravel::test(app = create_mcp)]
 async fn someone_who_may_not_learns_nothing_of_a_missing_contact(app: Application) -> laravel::Result<()> {
-    use ContactAbility::{Create, Delete, Export, Merge, Update, View};
+    use ContactAbility::{Block, Create, Delete, Export, Merge, Update, View};
     let lovelace = added(ada()).await?;
     let nobody = token(&User::may_do(&[]).await?).await?;
     let viewer = token(&User::may_do(&[View]).await?).await?;
-    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export]).await?).await?;
+    let without_view = token(&User::may_do(&[Create, Update, Delete, Merge, Export, Block]).await?).await?;
     let missing = ContactId::new(999_999);
 
     for (tool, ability, arguments) in every_tool(missing, lovelace.id) {
@@ -656,7 +720,7 @@ async fn a_holder_who_is_no_person_reads_what_the_tools_do_in_english(app: Appli
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert_eq!(tools.len(), 10);
+    assert_eq!(tools.len(), 12);
     let list = tools
         .iter()
         .find(|tool| tool["name"] == json!("contacts_list"))
@@ -785,13 +849,23 @@ fn assert_locked_first(statements: &[(Driver, String)], locks: usize) {
 async fn a_change_locks_the_contacts_it_names_before_it_asks_who_may_do_it(app: Application) -> laravel::Result<()> {
     let token = token(&User::careful_admin().await?).await?;
     let engines = added(organization("Engines")).await?.id.get();
-    let ada = added(person("Ada", "Lovelace")).await?.id.get();
+    let ada = added(common::ada()).await?.id.get();
     let twin = added(person("Ada", "Twice")).await?.id.get();
     let renamed = json!({ "id": ada, "version": 1, "kind": "individual", "given_name": "Ada", "family_name": "King" });
     let merged = json!({ "id": ada, "version": 2, "from": twin, "from_version": 1 });
 
     for (tool, arguments, locks) in [
         ("contacts_create", json!({ "kind": "org", "name": "Analytical" }), 0),
+        (
+            "contacts_block_email",
+            json!({ "id": ada, "address": "ada@example.com", "reason": "bounce" }),
+            1,
+        ),
+        (
+            "contacts_unblock_email",
+            json!({ "id": ada, "address": "ada@example.com" }),
+            1,
+        ),
         ("contacts_update", renamed, 1),
         ("contacts_affiliate", json!({ "id": engines, "person": ada }), 2),
         ("contacts_unaffiliate", json!({ "id": engines, "person": ada }), 2),

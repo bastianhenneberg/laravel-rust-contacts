@@ -1,14 +1,18 @@
 //! Addresses no mail goes to: blocked by their hash, for every contact that lists them, through every change.
 
 use laravel::db::{self, col, values};
+use laravel::event;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_contacts::{
-    BlockReason, ContactAbility, EmailAddress, Seen, WrittenContact, block_email, block_emails, blocks_among,
-    blocks_of, deliverable_emails, is_blocked, merge,
+    BlockReason, ContactAbility, EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_INVALID, EMAIL_ADDRESS_NOT_BLOCKED,
+    EMAIL_ADDRESS_NOT_LISTED, EmailAddress, EmailBlocked, EmailUnblocked, Seen, WrittenContact, block_email,
+    block_email_of, block_emails, blocks_among, blocks_of, deliverable_emails, is_blocked, merge, unblock_email_of,
 };
+use serde_json::{Value, json};
 
-use crate::common::{self, User, ada, added, count, email, person};
+use crate::common::{self, User, ada, added, count, email, field_errors, person};
 
 fn address(text: &str) -> EmailAddress {
     EmailAddress::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"))
@@ -348,5 +352,210 @@ async fn the_database_keeps_the_list_to_its_reasons_and_one_row_an_address(_app:
         ["bounce"]
     );
 
+    Ok(())
+}
+
+/// `body` sent to the blocks of `contact` by `user`, as JSON.
+async fn send(app: &Application, method: &str, contact: i64, user: &User, body: Value) -> TestResponse {
+    let path = format!("/crm/contacts/{contact}/email-blocks");
+    let request = if method == "POST" {
+        app.post(&path)
+    } else {
+        app.delete(&path)
+    };
+    request
+        .header("accept", "application/json")
+        .acting_as(user)
+        .json(body)
+        .await
+}
+
+/// The reasons the list holds, by hash.
+async fn rows() -> laravel::Result<Vec<(String, String)>> {
+    db::table("contact_email_blocks")
+        .select(["address_hash", "reason"])
+        .order_by("address_hash")
+        .get()
+        .await
+}
+
+#[laravel::test(app = common::create_app)]
+async fn an_address_of_a_contact_is_blocked_by_hand_and_unblocked_again(app: Application) -> laravel::Result<()> {
+    let mut written = ada();
+    written.emails.push(email("Ada@Bücher.de"));
+    let ada = added(written).await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Block]).await?;
+
+    let response = send(
+        &app,
+        "POST",
+        ada.id.get(),
+        &user,
+        json!({ "address": "ADA@xn--bcher-kva.de", "reason": "bounce" }),
+    )
+    .await;
+
+    response.assert_status(StatusCode::CREATED);
+    let block = response.json();
+    assert_eq!(block["address"], "Ada@bücher.de");
+    assert_eq!(block["reason"], "bounce");
+    assert_eq!(
+        rows().await?.into_iter().map(|(_, reason)| reason).collect::<Vec<_>>(),
+        ["bounce"]
+    );
+    assert!(is_blocked(&address("ada@bücher.de")).await?);
+    assert_eq!(
+        deliverable_emails(&ada).await?,
+        [address("ada@example.com"), address("Ada.Lovelace@Example.org")]
+    );
+
+    send(
+        &app,
+        "DELETE",
+        ada.id.get(),
+        &user,
+        json!({ "address": "ada@bücher.de" }),
+    )
+    .await
+    .assert_status(StatusCode::NO_CONTENT);
+    assert_eq!(count("contact_email_blocks").await?, 0);
+    assert_eq!(deliverable_emails(&ada).await?.len(), 3);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_block_by_hand_that_doesnt_pass_changes_nothing(app: Application) -> laravel::Result<()> {
+    let ada = added(ada()).await?;
+    let other = added(WrittenContact {
+        emails: vec![email("charles@example.com")],
+        ..person("Charles", "Babbage")
+    })
+    .await?;
+    let user = User::may_do(&[ContactAbility::View, ContactAbility::Block]).await?;
+    block_email(
+        &address("charles@example.com"),
+        BlockReason::Complaint,
+        day("2024-03-01"),
+    )
+    .await?;
+    let id = ada.id.get();
+
+    for (method, body, field, message) in [
+        ("POST", json!({ "reason": "bounce" }), "address", None),
+        (
+            "POST",
+            json!({ "address": "not an address", "reason": "bounce" }),
+            "address",
+            Some(EMAIL_ADDRESS_INVALID),
+        ),
+        (
+            "POST",
+            json!({ "address": "ada@example.com", "reason": "spite" }),
+            "reason",
+            None,
+        ),
+        ("POST", json!({ "address": "ada@example.com" }), "reason", None),
+        (
+            "POST",
+            json!({ "address": "charles@example.com", "reason": "bounce" }),
+            "address",
+            Some(EMAIL_ADDRESS_NOT_LISTED),
+        ),
+        (
+            "DELETE",
+            json!({ "address": "ada@example.com" }),
+            "address",
+            Some(EMAIL_ADDRESS_NOT_BLOCKED),
+        ),
+        (
+            "DELETE",
+            json!({ "address": "charles@example.com" }),
+            "address",
+            Some(EMAIL_ADDRESS_NOT_LISTED),
+        ),
+        ("DELETE", json!({}), "address", None),
+    ] {
+        let response = send(&app, method, id, &user, body.clone()).await;
+        response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        let errors = response.json()["errors"].clone();
+        assert!(errors[field][0].is_string(), "{method} {body}: {errors}");
+        if let Some(message) = message {
+            assert_eq!(errors[field][0], json!(message), "{method} {body}");
+        }
+    }
+    send(
+        &app,
+        "POST",
+        id,
+        &user,
+        json!({ "address": "ada@example.com", "reason": "bounce" }),
+    )
+    .await
+    .assert_status(StatusCode::CREATED);
+    let again = send(
+        &app,
+        "POST",
+        id,
+        &user,
+        json!({ "address": "ada@example.com", "reason": "complaint" }),
+    )
+    .await;
+    again.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        again.json()["errors"]["address"][0],
+        json!(EMAIL_ADDRESS_BLOCKED_ALREADY)
+    );
+
+    assert_eq!(
+        blocks(&ada)
+            .await?
+            .into_iter()
+            .map(|(address, reason, _)| (address, reason))
+            .collect::<Vec<_>>(),
+        [(address("ada@example.com"), BlockReason::Bounce)]
+    );
+    assert_eq!(blocks(&other).await?.len(), 1);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn blocking_by_hand_is_told_with_the_contact_and_the_block(_app: Application) -> laravel::Result<()> {
+    let ada = added(ada()).await?;
+    let events = event::fake().only::<EmailBlocked>().only::<EmailUnblocked>();
+
+    let block = block_email_of(ada.id, &address("ADA@example.com"), BlockReason::Complaint).await?;
+    unblock_email_of(ada.id, &address("ada@example.com")).await?;
+
+    events.assert_dispatched_where::<EmailBlocked>(|event| {
+        event.contact == ada.id && event.block == block && block.reason == BlockReason::Complaint
+    });
+    events.assert_dispatched_where::<EmailUnblocked>(|event| {
+        event.contact == ada.id && event.block.address == block.address && event.block.reason == block.reason
+    });
+    events.assert_dispatched_times::<EmailBlocked>(1);
+    events.assert_dispatched_times::<EmailUnblocked>(1);
+    Ok(())
+}
+
+#[laravel::test(app = common::create_app)]
+async fn a_refused_block_by_hand_is_not_told(_app: Application) -> laravel::Result<()> {
+    let ada = added(ada()).await?;
+    let events = event::fake().only::<EmailBlocked>().only::<EmailUnblocked>();
+
+    let unlisted = block_email_of(ada.id, &address("bob@example.com"), BlockReason::Bounce)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_errors(&unlisted),
+        [("address".to_owned(), vec![EMAIL_ADDRESS_NOT_LISTED.to_owned()])]
+    );
+    let unblocked = unblock_email_of(ada.id, &address("ada@example.com")).await.unwrap_err();
+    assert_eq!(
+        field_errors(&unblocked),
+        [("address".to_owned(), vec![EMAIL_ADDRESS_NOT_BLOCKED.to_owned()])]
+    );
+
+    events.assert_not_dispatched::<EmailBlocked>();
+    events.assert_not_dispatched::<EmailUnblocked>();
     Ok(())
 }

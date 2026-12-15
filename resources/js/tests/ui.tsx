@@ -97,9 +97,12 @@ export const ada: ContactsFields = {
     given_name: 'Ada',
     family_name: 'Lovelace',
     name: null,
+    birthday: '1815-12-10',
+    job_title: 'Analyst',
     note: 'Met at the conference.',
     emails: [{ address: 'ada@example.com', kind: 'work' }],
     phones: [{ display: '+49 40 123456', uri: 'tel:+49-40-123456', kind: 'mobile' }],
+    urls: ['https://ada.example/', 'https://example.org/ada'],
     addresses: [
         {
             kind: 'main',
