@@ -64,7 +64,9 @@ async fn details_that_dont_read_are_answered_under_their_fields(_app: Applicatio
         // Two digits of a year, as a form that filled them up would send them, or a slip of the first digit.
         ("0085-04-12", BIRTHDAY_TOO_EARLY),
         ("1899-12-31", BIRTHDAY_TOO_EARLY),
-        ("85-04-12", BIRTHDAY_INVALID),
+        ("85-04-12", BIRTHDAY_TOO_EARLY),
+        ("85-02-30", BIRTHDAY_INVALID),
+        ("-04-12", BIRTHDAY_INVALID),
     ] {
         let error = create(WrittenContact {
             birthday: Some(birthday.to_owned()),

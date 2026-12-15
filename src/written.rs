@@ -389,7 +389,8 @@ fn read_emails(written: Vec<WrittenEmail>, errors: &mut InvalidInput) -> Vec<(Em
     emails
 }
 
-/// The birthday written, read; none when empty. A birthday after today or before 1900 is refused.
+/// The birthday written, read; none when empty. A birthday after today, before 1900 or with a year of fewer than four
+/// digits is refused.
 fn read_birthday(written: Option<String>, errors: &mut InvalidInput) -> Option<Birthday> {
     let written = filled(written)?;
     match Birthday::parse(&written) {
@@ -402,11 +403,25 @@ fn read_birthday(written: Option<String>, errors: &mut InvalidInput) -> Option<B
             None
         }
         Ok(birthday) => Some(birthday),
+        Err(_) if has_a_short_year(&written) => {
+            errors.add("birthday", BIRTHDAY_TOO_EARLY);
+            None
+        }
         Err(error) => {
             errors.add("birthday", error.message());
             None
         }
     }
+}
+
+/// Whether `written` is a day of a year written with fewer than four digits, such as `85-04-12`: a year mistyped,
+/// rather than no date.
+fn has_a_short_year(written: &str) -> bool {
+    written.split_once('-').is_some_and(|(year, day)| {
+        (1..4).contains(&year.len())
+            && year.bytes().all(|byte| byte.is_ascii_digit())
+            && Birthday::parse(&format!("2000-{day}")).is_ok()
+    })
 }
 
 fn read_urls(written: Vec<String>, errors: &mut InvalidInput) -> Vec<WebAddress> {

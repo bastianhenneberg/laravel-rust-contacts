@@ -21,7 +21,7 @@ laravel_rust_support::messages! {
     /// The error under `birthday` for a birthday after today.
     BIRTHDAY_IN_THE_FUTURE = "A birthday can't be in the future.";
     /// The error under `birthday` for a year before [`Birthday::EARLIEST_YEAR`](crate::Birthday::EARLIEST_YEAR), such
-    /// as 0085 for 1985.
+    /// as 0085 for 1985, or of fewer than four digits, such as 85.
     BIRTHDAY_TOO_EARLY = "Enter the year with four digits, from 1900 on, such as 1985.";
     /// The error for text that isn't a web address a browser opens as a page.
     WEB_ADDRESS_INVALID = "Enter a web address starting with https:// or http://, without a user name or password.";
