@@ -57,7 +57,9 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
     if from.id == into.id {
         return Err(refused(MERGED_WITH_ITSELF));
     }
-    db::transaction_with_attempts(ATTEMPTS, async |_| {
+    // On the heap: the merge holds two contacts with all their lists, more than a thread's stack keeps beside what
+    // calls it.
+    Box::pin(db::transaction_with_attempts(ATTEMPTS, async |_| {
         // Both are locked before their lists are read, with the organizations of their places: on MariaDB, a
         // transaction that has read may not lock a row another changed since, and fails instead of waiting.
         lock_with_their_organizations(&[from.id, into.id]).await?;
@@ -92,7 +94,7 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
         .dispatch()
         .await?;
         Ok(after)
-    })
+    }))
     .await
 }
 
