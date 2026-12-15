@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use laravel::db::{self, Driver, col, values};
+use laravel::db::{self, DatabaseError, Driver, col, values};
 use laravel::task;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
@@ -18,7 +18,7 @@ use laravel_rust_contacts::{
 };
 
 use crate::common::mcp::{
-    NOT_FOUND, call, mcp_on_the_database, mcp_with_one_connection, mcp_with_two_connections,
+    NOT_FOUND, PATIENT, call, mcp_on_the_database, mcp_with_one_connection, mcp_with_two_connections,
     mcp_with_two_connections_waiting_briefly, token,
 };
 use crate::common::{User, added, organization, person, reads_their_organizations, recording};
@@ -930,17 +930,39 @@ async fn changes_holding_every_connection_go_on_after_a_moment(app: Application)
     Ok(())
 }
 
+/// Opens both connections of the brief pool before a test leans on its brief wait, trying again while the pool gives up:
+/// under load, opening a connection alone can take longer than the wait. Opened, they wait in the pool.
+async fn with_both_connections_open() -> laravel::Result<()> {
+    let mut attempts = 0;
+    loop {
+        match tokio::try_join!(db::begin(), db::begin()) {
+            Ok((first, second)) => {
+                first.rollback().await?;
+                second.rollback().await?;
+                return Ok(());
+            }
+            Err(error) if attempts < 50 && matches!(error.downcast_ref(), Some(DatabaseError::PoolTimedOut)) => {
+                attempts += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// When the pool gives up on a connection before the change does, as when it lets a query wait less than a second, the
 /// change takes that as no connection outside its transaction, too, and locks the contacts it names alone.
 #[laravel::test(app = mcp_with_two_connections_waiting_briefly)]
 #[ignore = "needs a database of its own, named in CONTACTS_CONCURRENCY"]
 async fn a_change_goes_on_when_the_pool_gives_up_on_a_connection_first(app: Application) -> laravel::Result<()> {
     given_a_database_of_its_own();
-    app.command("migrate:fresh --force").await.assert_successful();
+    app.command(&format!("migrate:fresh --force --database {PATIENT}"))
+        .await
+        .assert_successful();
     if db::default_connection()?.driver() == Driver::Sqlite {
         // SQLite reads nothing outside the transaction.
         return Ok(());
     }
+    with_both_connections_open().await?;
     let lab = added(organization("Lab")).await?.id.get();
     let (from, into) = (someone("Ada", 0).await?, someone("Augusta", 0).await?);
     placed(&app, from, lab).await?;

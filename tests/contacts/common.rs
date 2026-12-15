@@ -424,16 +424,26 @@ pub mod mcp {
         with_mcp(super::on_the_database().with_envs([("DB_MAX_CONNECTIONS", "2")]))
     }
 
-    /// [`mcp_with_two_connections`] whose pool lets a query wait for a connection a fifth of a second only, less than a
-    /// change waits for one outside its transaction.
+    /// The connection [`mcp_with_two_connections_waiting_briefly`] sets its database up on, with the pool's usual wait.
+    pub const PATIENT: &str = "patient";
+
+    /// [`mcp_with_two_connections`] whose pool lets a query wait for a connection half a second only, less than the
+    /// second a change waits for one outside its transaction. The wait counts the opening of a connection, too, which
+    /// under load can take longer, so the same database is also the connection [`PATIENT`], which waits as long as
+    /// usual.
     pub fn mcp_with_two_connections_waiting_briefly() -> Application {
         use laravel::config::database::Database;
         with_mcp(
             super::on_the_database()
                 .with_envs([("DB_MAX_CONNECTIONS", "2")])
                 .with_config(|config, _| {
-                    for connection in config.section_mut::<Database>().connections.values_mut() {
-                        *connection = connection.clone().acquire_timeout(200.milliseconds());
+                    let database = config.section_mut::<Database>();
+                    let patient = database.connections.get(&database.default).cloned();
+                    for connection in database.connections.values_mut() {
+                        *connection = connection.clone().acquire_timeout(500.milliseconds());
+                    }
+                    if let Some(patient) = patient {
+                        database.add_connection(PATIENT, patient);
                     }
                 }),
         )
