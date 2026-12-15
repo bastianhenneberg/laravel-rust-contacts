@@ -3,6 +3,36 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.2.0 – 2026-12-16
+
+### Added
+
+- Blocked addresses: `block_email(&address, reason, since)` blocks mail to an address, for a `BlockReason` (`Bounce`,
+  `Complaint`, `SendingFailure` or `Other`). The block belongs to the mailbox, not to a contact: it holds for every
+  contact that lists the address, however it is written, and stays through a change, a merge or a deletion of the
+  contact; an address blocked already keeps its first reason and day. `deliverable_emails(&contact)` gives a contact's
+  addresses mail may go to, `is_blocked(&address)` asks for any address, `blocks_among(&addresses)` for many at once,
+  `blocks_of(&contact)` names a contact's blocks with reason and day (`EmailBlock`), in one query.
+- The table `contact_email_blocks` holds the SHA-256 of each address, in lowercase with its domain in ASCII, not the
+  address. The block is kept after the contact is deleted, on the ground of legitimate interest (GDPR Art. 17(3) and
+  Art. 21).
+- The contact's page marks a blocked address with why and since when (`email_blocks`, `ContactsEmailBlock`). The JSON
+  of `GET /contacts/{contact}` and the MCP tool `contacts_show` name the blocks under `email_blocks`.
+
+### Changed
+
+- The package isn't published on crates.io any more (`publish = false`): an application takes it from the repository,
+  at the tag of a release.
+- `SHOW_TOOL` names the blocks.
+
+### Upgrading
+
+- Take the crate from the repository:
+  `laravel-rust-contacts = { git = "https://github.com/bastianhenneberg/laravel-rust-contacts", tag = "v0.2.0" }`.
+- Run `laravel migrate` for `contact_email_blocks`; with `ui`, `laravel contacts:ui` and `laravel wayfinder:generate`
+  for the page's new prop.
+- Translate the changed `contacts_show_tool`.
+
 ## 0.1.2 – 2026-12-15
 
 ### Fixed

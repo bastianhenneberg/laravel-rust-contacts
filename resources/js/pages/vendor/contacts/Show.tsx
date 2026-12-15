@@ -12,13 +12,14 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { type ContactsAddress, type ContactsExports, type PageProps } from '@/wayfinder/pages';
+import { type ContactsAddress, type ContactsEmailBlock, type ContactsExports, type PageProps } from '@/wayfinder/pages';
 
 import { ConfirmDialog, countryName, PageHeader, Section, StaleNotice } from '../../../vendor/contacts/frame';
 import { useTranslation } from '../../../vendor/contacts/i18n';
 
 export default function Show({
     contact,
+    email_blocks,
     contact_links,
     possible_duplicates,
     edit,
@@ -112,19 +113,25 @@ export default function Show({
             <div className="grid gap-8 md:grid-cols-2">
                 <Section title={t('contacts.show.emails')}>
                     <List
-                        items={contact.emails.map((email, at) => ({
-                            key: String(at),
-                            kind: t(`contacts.email_kinds.${email.kind}`),
-                            value: (
-                                <a
-                                    href={`mailto:${email.address}`}
-                                    className="wrap-anywhere underline-offset-4 hover:underline"
-                                    aria-label={t('contacts.show.write', { address: email.address })}
-                                >
-                                    {email.address}
-                                </a>
-                            ),
-                        }))}
+                        items={contact.emails.map((email, at) => {
+                            const block = email_blocks.find((blocked) => blocked.address === email.address);
+                            return {
+                                key: String(at),
+                                kind: t(`contacts.email_kinds.${email.kind}`),
+                                value: (
+                                    <span className="flex flex-wrap items-center gap-2">
+                                        <a
+                                            href={`mailto:${email.address}`}
+                                            className="wrap-anywhere underline-offset-4 hover:underline"
+                                            aria-label={t('contacts.show.write', { address: email.address })}
+                                        >
+                                            {email.address}
+                                        </a>
+                                        {block && <Blocked block={block} />}
+                                    </span>
+                                ),
+                            };
+                        })}
                     />
                 </Section>
                 <Section title={t('contacts.show.phones')}>
@@ -186,6 +193,17 @@ export default function Show({
 }
 
 /** Entries of a contact, each with what it is for. */
+function Blocked({ block }: { block: ContactsEmailBlock }) {
+    const { t, locale } = useTranslation();
+    const since = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(block.since));
+
+    return (
+        <Badge variant="destructive" className="h-auto whitespace-normal">
+            {t('contacts.show.blocked', { reason: t(`contacts.block_reasons.${block.reason}`), since })}
+        </Badge>
+    );
+}
+
 function List({ items }: { items: { key: string; kind: string; value: ReactNode }[] }) {
     const { t } = useTranslation();
 

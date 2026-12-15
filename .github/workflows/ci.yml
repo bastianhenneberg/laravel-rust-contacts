@@ -64,13 +64,13 @@ jobs:
               env:
                   DATABASE_URL: postgres://postgres:postgres@localhost:5432/concurrency
                   CONTACTS_CONCURRENCY: postgres://postgres:postgres@localhost:5432/concurrency
-            # Without a driver the framework's database crate doesn't build; an application picks one, docs.rs and
+            # Without a driver the framework's database crate doesn't build; an application picks one, the docs and
             # the packaged crate get Postgres.
             - name: Docs
               run: cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked
               env:
                   RUSTDOCFLAGS: -D warnings
-            # Builds the packaged crate on its own, as crates.io will.
+            # Builds the packaged crate on its own, as an application gets it.
             - name: Package
               run: cargo package --locked --features laravel-rust/database-postgres
 

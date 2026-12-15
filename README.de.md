@@ -56,10 +56,12 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 
 ## 1. Installieren
 
+Das Paket liegt nicht auf crates.io: Man bezieht es aus seinem Repository, am Tag eines Releases.
+
 ```sh
-cargo add laravel-rust-contacts                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
-cargo add laravel-rust-contacts --features ui     # mit den Seiten
-cargo add laravel-rust-contacts --features ui,mcp # und den Werkzeugen für MCP-Clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.2.0                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.2.0 --features ui     # mit den Seiten
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.2.0 --features ui,mcp # und den Werkzeugen für MCP-Clients
 ```
 
 Mit `ui` danach `laravel contacts:ui` ausführen: Der Befehl schreibt die Seiten nach `resources/js` (siehe
@@ -88,8 +90,8 @@ Eine Telefonnummer ohne Landesvorwahl gehört nach Deutschland, solange kein and
 laravel migrate
 ```
 
-Das legt `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations` und
-`contact_merges` an, auf PostgreSQL dazu die Erweiterung `pg_trgm`.
+Das legt `contacts`, `contact_emails`, `contact_phones`, `contact_addresses`, `contact_affiliations`,
+`contact_merges` und `contact_email_blocks` an, auf PostgreSQL dazu die Erweiterung `pg_trgm`.
 
 ## 4. Benutzer anbinden
 
@@ -235,8 +237,9 @@ annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht ei
 
 `ContactsServiceProvider` nimmt die Tabellen in die Migrationen der Anwendung auf: `contacts` sowie `contact_emails`,
 `contact_phones` und `contact_addresses` mit den Listen eines Kontakts, jeder Eintrag an seiner Position,
-`contact_affiliations` mit den Personen der Unternehmen und `contact_merges` mit den Schlüsseln zusammengeführter
-Kontakte. Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die
+`contact_affiliations` mit den Personen der Unternehmen, `contact_merges` mit den Schlüsseln zusammengeführter
+Kontakte und `contact_email_blocks` mit den Adressen, an die keine Mail mehr geht (siehe [Gesperrte
+Adressen](#gesperrte-adressen)). Der erste Eintrag ist der, den man nimmt; bei den Anschriften der erste jeder Art. Auf PostgreSQL legt die
 Migration die Erweiterung `pg_trgm` an. Die Migrationen der Anwendung brauchen dort also einen Datenbanknutzer mit dem
 Recht `CREATE` auf die Datenbank, wie ihr Eigentümer es hat: Seit PostgreSQL 13 ist `pg_trgm` eine vertrauenswürdige
 Erweiterung, die keinen Superuser braucht. Ein Login ohne dieses Recht, etwa eines, mit dem die Anwendung nur liest und
@@ -349,6 +352,26 @@ scheitert, hält den Export an; so geht kein Export hinaus, den das Protokoll ni
 Der Export liest seine Listen nacheinander, nicht als einen Stand: Eine Änderung im selben Augenblick kann sich in nur
 einigen zeigen. Für den Kontakt, wie er nach der Änderung ist, erneut exportieren.
 
+### Gesperrte Adressen
+
+Eine Adresse, an die keine Mail mehr geht, weil ihr Server Mail endgültig abgelehnt hat oder ihr Inhaber sich beschwert
+oder widersprochen hat, wird mit `block_email(&address, reason, since)` gesperrt. Der `BlockReason` ist `Bounce`,
+`Complaint`, `SendingFailure` oder `Other`. Die Sperre gehört zum Postfach, nicht zu einem Kontakt: Sie gilt für jeden
+Kontakt, der die Adresse führt, gleich wie sie geschrieben ist (`Ada@Bücher.de` ist `ada@xn--bcher-kva.de`), und bleibt,
+wenn ein Kontakt geändert, zusammengeführt oder gelöscht wird. Eine schon gesperrte Adresse behält ihren ersten Grund
+und Tag. Was einem Kontakt Mail schickt, nimmt seine Adressen aus `deliverable_emails(&contact)`, in der Reihenfolge,
+die der Kontakt bevorzugt, ohne die gesperrten. `is_blocked(&address)` fragt nach einer beliebigen Adresse,
+`blocks_among(&addresses)` nach vielen auf einmal, etwa denen eines Imports, `blocks_of(&contact)` nennt die Sperren
+eines Kontakts mit Grund und Tag, in einer Abfrage. Die Seite des Kontakts kennzeichnet eine gesperrte Adresse, JSON und
+`contacts_show` nennen sie unter `email_blocks`. Für eine Auskunft nehmen Sie sie in `ContactsUser::export_sections`
+auf.
+
+`contact_email_blocks` hält den SHA-256 jeder Adresse, kleingeschrieben und mit der Domain in ASCII, nicht die Adresse
+selbst: Die Liste beantwortet, ob eine Adresse gesperrt ist, ohne eine zu nennen. Der Hash hat kein Salz, damit sich
+eine Adresse nachschlagen lässt; er ist pseudonym, nicht anonym. Die Sperre bleibt nach dem Löschen des Kontakts aus
+berechtigtem Interesse, damit eine Adresse, deren Inhaber widersprochen hat, nicht wieder angeschrieben wird
+(DSGVO Art. 17 Abs. 3 und Art. 21). Eine Sperre aufzuheben gehört nicht zu dieser Version.
+
 ## Wer was darf
 
 Das Paket kennt keine Rollen. Es fragt den Benutzertyp der Anwendung, der `ContactsUser` umsetzt (siehe
@@ -378,7 +401,7 @@ routing.web(|route| {
 |---|---|---|---|
 | `GET` | `/contacts` | `View` | die Kontakte zu `search`, der Art `kind` (`individual` oder `org`, sonst `422`), 25 je Seite (`page`), jeder, wie eine Liste ihn zeigt: `email` und `phone` jeweils die erste, `organizations` mit Namen, und seine `links` |
 | `POST` | `/contacts` | `View`, `Create` | `201` mit `contact` und `possible_duplicates` |
-| `GET` | `/contacts/{contact}` | `View` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
+| `GET` | `/contacts/{contact}` | `View` | der Kontakt mit seinen `links` und `email_blocks`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
 | `PUT` | `/contacts/{contact}` | `View`, `Update` | der Kontakt, geändert in den Body, einen `WrittenContact` mit seiner `version` |
 | `DELETE` | `/contacts/{contact}` | `View`, `Delete` | `204`; der Body nennt die `version` |
 | `POST` | `/contacts/{contact}/merges` | `View`, `Merge` | der Kontakt, nachdem `from` (bei `from_version`) in ihn (bei `version`) ging |
@@ -446,7 +469,7 @@ impl ContactsUser for User {
 | Werkzeug | Recht | Argumente | Antwort |
 |---|---|---|---|
 | `contacts_list` | `View` | `search`, `kind`, `page` | `data`, jeder Kontakt, wie die Liste ihn zeigt, mit seinen `links`, und `current_page`, `last_page`, `total` |
-| `contacts_show` | `View` | `id` | der Kontakt mit seinen `links`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
+| `contacts_show` | `View` | `id` | der Kontakt mit seinen `links` und `email_blocks`; ein zusammengeführter Schlüssel zeigt den Kontakt, in den er ging |
 | `contacts_create` | `View`, `Create` | ein `WrittenContact` | `contact` und `possible_duplicates` |
 | `contacts_update` | `View`, `Update` | `id`, `version` und ein `WrittenContact` | der geänderte Kontakt |
 | `contacts_delete` | `View`, `Delete` | `id`, `version` | `deleted` |

@@ -14,7 +14,8 @@ use serde::Serialize;
 use super::{PER_PAGE, SeenVersion, unless_stale, version_and_contact};
 use crate::shown::{self, Listed};
 use crate::{
-    Contact, ContactId, ContactKind, ContactLink, ContactsUser, ParseError, PossibleDuplicate, Seen, WrittenContact,
+    Contact, ContactId, ContactKind, ContactLink, ContactsUser, EmailBlock, ParseError, PossibleDuplicate, Seen,
+    WrittenContact,
 };
 
 /// What the list and search read from the query string.
@@ -45,12 +46,13 @@ pub(crate) fn kind_asked(kind: Option<&str>) -> laravel::Result<Option<ContactKi
     }
 }
 
-/// A contact with what the application shows beside it.
+/// A contact with what the application shows beside it, and the blocks of its addresses.
 #[derive(Serialize)]
 pub(crate) struct Linked {
     #[serde(flatten)]
     contact: Contact,
     links: Vec<ContactLink>,
+    email_blocks: Vec<EmailBlock>,
 }
 
 /// A contact just added, and the contacts that may be the same one.
@@ -145,15 +147,19 @@ pub(crate) async fn show<U: ContactsUser>(
         return Ok(pages::show_page(&*user, contact, links).await?.into_response());
     }
 
-    Ok(Json(linked(contact, &mut links)).into_response())
+    Ok(Json(linked(contact, &mut links).await?).into_response())
 }
 
-/// The contact with its links out of `links`.
-pub(crate) fn linked(contact: Contact, links: &mut HashMap<ContactId, Vec<ContactLink>>) -> Linked {
-    Linked {
+/// The contact with its links out of `links`, and the blocks of its addresses.
+pub(crate) async fn linked(
+    contact: Contact,
+    links: &mut HashMap<ContactId, Vec<ContactLink>>,
+) -> laravel::Result<Linked> {
+    Ok(Linked {
         links: links.remove(&contact.id).unwrap_or_default(),
+        email_blocks: crate::blocks_of(&contact).await?,
         contact,
-    }
+    })
 }
 
 /// `PUT /contacts/{contact}`: changes the contact into what the body holds, made on its `version`; `409` with the
@@ -260,7 +266,7 @@ pub(crate) mod pages {
     use super::*;
     use crate::country::ASSIGNED;
     use crate::settings::Settings;
-    use crate::shown::{Fields, Shown, names_of};
+    use crate::shown::{Fields, Shown, ShownBlock, names_of};
     use crate::{ContactAbility, ExportFormat, Shared};
     use laravel::inertia::Page;
 
@@ -366,6 +372,8 @@ pub(crate) mod pages {
     #[page("vendor/contacts/Show")]
     struct ShowPage {
         contact: Shown,
+        /// The contact's addresses no mail goes to.
+        email_blocks: Vec<ShownBlock>,
         /// What the application shows beside the contact.
         contact_links: Vec<ContactLink>,
         /// Other contacts that may be the same one.
@@ -442,8 +450,10 @@ pub(crate) mod pages {
             })
             .collect::<laravel::Result<_>>()?;
         let names = names_of(&Shown::places(&contact)).await?;
+        let email_blocks = crate::blocks_of(&contact).await?.iter().map(ShownBlock::of).collect();
 
         let page = ShowPage {
+            email_blocks,
             contact: Shown::of(contact, &names, |other| route!(show::<U>, other))?,
             contact_links: links,
             possible_duplicates,

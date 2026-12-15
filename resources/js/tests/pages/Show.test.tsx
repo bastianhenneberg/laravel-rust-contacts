@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
-import { type ContactsDuplicate } from '@/wayfinder/pages';
+import { type ContactsDuplicate, type ContactsEmailBlock } from '@/wayfinder/pages';
 
 import Show from '../../pages/vendor/contacts/Show';
 import { inLocale, shown, words } from '../ui';
@@ -27,12 +27,18 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         visit.mockClear();
     });
 
-    function show(props: { may?: boolean; duplicates?: ContactsDuplicate[]; errors?: Record<string, string> }) {
+    function show(props: {
+        may?: boolean;
+        duplicates?: ContactsDuplicate[];
+        blocks?: ContactsEmailBlock[];
+        errors?: Record<string, string>;
+    }) {
         const may = props.may ?? true;
         inLocale(locale, '/crm/contacts/7', props.errors);
         render(
             <Show
                 contact={shown}
+                email_blocks={props.blocks ?? []}
                 contact_links={[{ label: 'Customer 12', href: '/customers/12' }]}
                 possible_duplicates={props.duplicates ?? []}
                 edit={may ? '/crm/contacts/7/edit' : null}
@@ -73,6 +79,21 @@ describe.each(['de', 'en'])('Show (%s)', (locale) => {
         expect(screen.getByText('Met at the conference.')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Customer 12' }).getAttribute('href')).toBe('/customers/12');
         expect(screen.getByRole('link', { name: t('contacts.show.back') }).getAttribute('href')).toBe('/crm/contacts');
+    });
+
+    it('marks an address no mail goes to, with why and since when', () => {
+        show({ blocks: [{ address: 'ada@example.com', reason: 'complaint', since: '2024-03-01T00:00:00Z' }] });
+
+        const since = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date('2024-03-01T00:00:00Z'));
+        const blocked = t('contacts.show.blocked', { reason: t('contacts.block_reasons.complaint'), since });
+        expect(screen.getAllByText(blocked)).toHaveLength(1);
+        expect(screen.getByText(blocked).closest('dd')?.textContent).toContain('ada@example.com');
+    });
+
+    it('marks no address while none is blocked', () => {
+        show({});
+
+        expect(screen.queryByText(new RegExp(t('contacts.show.blocked', { reason: '.*', since: '.*' })))).toBeNull();
     });
 
     it('offers only what the account may do', () => {

@@ -1,12 +1,13 @@
 [package]
 name = "laravel-rust-contacts"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "An address book for Laravel for Rust applications: people and organizations with their email addresses, phone numbers and postal addresses."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-contacts"
-documentation = "https://docs.rs/laravel-rust-contacts"
+# Not on crates.io: an application takes it from the repository, at the tag of a release.
+publish = false
 readme = "README.md"
 keywords = ["laravel", "contacts", "address-book", "vcard", "crm"]
 categories = ["web-programming"]
@@ -21,12 +22,6 @@ include = [
     "/LICENSE",
     "/CHANGELOG.md",
 ]
-
-# Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
-# Postgres.
-[package.metadata.docs.rs]
-all-features = true
-features = ["laravel-rust/database-postgres"]
 
 # The migrations are loaded by `laravel::db::migrations!` from their folders, not through `mod` lines.
 [package.metadata.cargo-shear]
@@ -59,6 +54,10 @@ unicode-normalization = "0.1.26"
 # The MCP server of the Laravel for Rust packages (MIT, our own), so the address book's tools join an application's
 # rather than speaking MCP themselves. Only with the `mcp` feature.
 laravel-rust-mcp-access = { version = "0.9.1", optional = true }
+# SHA-256 (MIT/Apache-2.0, RustCrypto) and hex (MIT/Apache-2.0), which the framework already brings for its tokens
+# and its docs pair for a stored hash: the list of blocked addresses keeps a hash of each address, not the address.
+sha2 = "0.11"
+hex = "0.4"
 # JSON (MIT/Apache-2.0, comes with the framework): a contact exported as JSContact, and the MCP tools' arguments and
 # answers.
 serde_json = "1"

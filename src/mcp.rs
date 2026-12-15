@@ -291,7 +291,7 @@ impl Action {
             Self::Show => {
                 let contact = crate::find(key(input).await?).await?.or_abort(404)?;
                 let mut links = user.links(&[contact.id]).await?;
-                answer(&linked(contact, &mut links))
+                answer(&linked(contact, &mut links).await?)
             }
             Self::Create => {
                 let written: WrittenContact = arguments(input).await.map_err(with_kind_message)?;

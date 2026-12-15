@@ -30,6 +30,11 @@ id: number, display_name: ContactsText,
 function: ContactsText | null, href: string, };
 
 /**
+ * Why no mail goes to an address any more.
+ */
+export type ContactsBlockReason = "bounce" | "complaint" | "sending_failure" | "other";
+
+/**
  * A contact found to merge, with the merge page that chooses it.
  */
 export type ContactsCandidate = { choose: string, id: number, kind: ContactsKind, display_name: ContactsText, 
@@ -80,6 +85,19 @@ merge: string | null, };
  * An email address of a contact.
  */
 export type ContactsEmail = { address: ContactsText, kind: ContactsEmailKind, };
+
+/**
+ * An address of a contact no mail goes to.
+ */
+export type ContactsEmailBlock = { 
+/**
+ * The address as the contact's list shows it.
+ */
+address: ContactsText, reason: ContactsBlockReason, 
+/**
+ * Since when, in RFC 3339, which the page shows as a date in the reader's language.
+ */
+since: string, };
 
 /**
  * What an email address is for, as vCard's `TYPE` names it.
@@ -292,6 +310,8 @@ export type VendorContactsMerge = {
 /** A contact with everything it holds, and what the reader may do with it. */
 export type VendorContactsShow = {
     contact: ContactsShown;
+    /** The contact's addresses no mail goes to. */
+    email_blocks: Array<ContactsEmailBlock>;
     /** What the application shows beside the contact. */
     contact_links: Array<ContactsLink>;
     /** Other contacts that may be the same one. */

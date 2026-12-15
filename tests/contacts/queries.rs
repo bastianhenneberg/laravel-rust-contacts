@@ -258,8 +258,8 @@ async fn a_contact_and_an_organizations_people_take_a_fixed_number_of_queries(ap
     let shown = statements_of(&app, &user, &format!("/crm/contacts/{engines}")).await;
     let people = statements_of(&app, &user, &format!("/crm/contacts/{engines}/people")).await;
 
-    // The contact, its five lists, how many people it has, and the application's links.
-    assert_eq!(shown.len(), 8, "{shown:#?}");
+    // The contact, its five lists, how many people it has, the blocks of its addresses, and the application's links.
+    assert_eq!(shown.len(), 9, "{shown:#?}");
     // The contact the path names, how many people it has, and the page of them.
     assert_eq!(people.len(), 3, "{people:#?}");
     Ok(())
@@ -305,8 +305,8 @@ async fn the_pages_take_a_fixed_number_of_queries(app: Application) -> laravel::
 
     assert_eq!(list.len(), LIST_STATEMENTS, "{list:#?}");
     // The contact, its five lists, how many people it has, the names of its people, the contacts that may be the same
-    // one by its email address and by its phone number, and the application's links.
-    assert_eq!(shown.len(), 11, "{shown:#?}");
+    // one by its email address and by its phone number, the blocks of its addresses, and the application's links.
+    assert_eq!(shown.len(), 12, "{shown:#?}");
     // The contact and its five lists, and how many people it has.
     assert_eq!(edited.len(), 7, "{edited:#?}");
     // The contact that stays as on the form, and the candidates as on the list.

@@ -1,6 +1,7 @@
 //! The address book as an application uses it: adding, changing and deleting contacts, and finding them again.
 
 mod affiliating;
+mod blocking;
 mod commands;
 mod common;
 #[cfg(feature = "mcp")]

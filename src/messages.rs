@@ -59,7 +59,8 @@ laravel_rust_support::messages! {
         organizations (`org`).";
     /// What the MCP tool `contacts_show` does.
     SHOW_TOOL = "Shows a contact with its email addresses, phone numbers, postal addresses, organizations or people, \
-        links and `version`. The key of a merged contact shows the contact it went into.";
+        links, the addresses no mail goes to (`email_blocks`) and `version`. The key of a merged contact shows the \
+        contact it went into.";
     /// What the MCP tool `contacts_create` does.
     CREATE_TOOL = "Adds a person or an organization with its email addresses, phone numbers and postal addresses, and \
         names the contacts that may be the same one.";

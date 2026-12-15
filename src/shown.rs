@@ -10,7 +10,7 @@ use serde::Serialize;
 #[cfg(feature = "ui")]
 use crate::written::{Checked, CheckedAddress};
 #[cfg(feature = "ui")]
-use crate::{AddressKind, ContactAddress, ContactEmail, EmailKind};
+use crate::{AddressKind, BlockReason, ContactAddress, ContactEmail, EmailBlock, EmailKind};
 use crate::{
     Affiliation, Contact, ContactId, ContactKind, ContactLink, ContactPhone, ContactsUser, PersonalText, PhoneKind,
     PhoneNumber, Search,
@@ -254,6 +254,29 @@ impl ShownPhone {
             display: number.display().into(),
             uri: number.uri().into(),
             kind,
+        }
+    }
+}
+
+#[cfg(feature = "ui")]
+/// An address of a contact no mail goes to.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "ContactsEmailBlock"))]
+pub(crate) struct ShownBlock {
+    /// The address as the contact's list shows it.
+    pub(crate) address: PersonalText,
+    pub(crate) reason: BlockReason,
+    /// Since when, in RFC 3339, which the page shows as a date in the reader's language.
+    pub(crate) since: String,
+}
+
+#[cfg(feature = "ui")]
+impl ShownBlock {
+    pub(crate) fn of(block: &EmailBlock) -> Self {
+        Self {
+            address: block.address.to_string().into(),
+            reason: block.reason,
+            since: block.since.to_string(),
         }
     }
 }

@@ -37,6 +37,7 @@
 )]
 
 mod affiliation;
+mod blocks;
 mod channels;
 mod columns;
 mod commands;
@@ -73,6 +74,7 @@ use laravel::http::middleware::LimitBody;
 use laravel::prelude::*;
 
 pub use affiliation::{Affiliation, WrittenAffiliation, affiliate, unaffiliate};
+pub use blocks::{BlockReason, EmailBlock, block_email, blocks_among, blocks_of, deliverable_emails, is_blocked};
 pub use channels::{AddressKind, ContactAddress, ContactEmail, ContactPhone, EmailKind, PhoneKind};
 pub use contact::{Contact, ContactId, Seen};
 pub use country::CountryCode;
@@ -118,7 +120,7 @@ pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};
 /// | `GET` | `/contacts` | `View` | the list | a page of contacts found by `search`, of `kind` (`individual` or `org`, else `422`), each as a list shows it, with its links |
 /// | `GET` | `/contacts/create` | `View` and `Create` | the form for a new contact | — |
 /// | `POST` | `/contacts` | `View` and `Create` | to the contact's page | `201` with the contact and its possible duplicates |
-/// | `GET` | `/contacts/{contact}` | `View` | the contact's page | the contact with its links; a merged key shows the contact it went into |
+/// | `GET` | `/contacts/{contact}` | `View` | the contact's page | the contact with its links and the blocks of its addresses (`email_blocks`); a merged key shows the contact it went into |
 /// | `GET` | `/contacts/{contact}/edit` | `View` and `Update` | the form for the contact | — |
 /// | `PUT` | `/contacts/{contact}` | `View` and `Update` | to the contact's page | the changed contact |
 /// | `DELETE` | `/contacts/{contact}` | `View` and `Delete` | to the list | `204` |
