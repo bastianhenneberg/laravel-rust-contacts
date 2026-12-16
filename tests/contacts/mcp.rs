@@ -1,6 +1,8 @@
 //! The address book's tools for MCP clients: for the same people as the routes, with the same checks, in the same
 //! order: the ability first, then the contact, then the arguments.
 
+use std::sync::atomic::Ordering;
+
 use laravel::db::{self, Driver, col, values};
 use laravel::event;
 use laravel::feature;
@@ -14,7 +16,8 @@ use laravel_rust_contacts::{
 use serde_json::Value;
 
 use crate::common::mcp::{
-    FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp, rpc, token,
+    DELETIONS_HEARD, FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp,
+    refusing_once_deleted_mcp, rpc, token,
 };
 use crate::common::{self, User, ada, added, count, organization, person, reads_their_organizations, recording};
 
@@ -506,6 +509,27 @@ async fn the_applications_refusal_comes_with_its_reason(app: Application) -> lar
     assert_eq!(count("contacts").await?, 2);
     assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(1));
 
+    Ok(())
+}
+
+// A call runs in one transaction with its entry in the log, and mcp-access may run it again: what it tells the
+// application waits for the commit, and a rollback leaves nothing heard and nothing deleted.
+#[laravel::test(app = refusing_once_deleted_mcp)]
+async fn a_deletion_rolled_back_after_its_event_is_heard_by_nobody(app: Application) -> laravel::Result<()> {
+    let lovelace = added(ada()).await?;
+    let admin = token(&User::admin().await?).await?;
+
+    let refused = invalid(
+        &app,
+        &admin,
+        "contacts_delete",
+        json!({ "id": lovelace.id, "version": 1 }),
+    )
+    .await;
+
+    assert_eq!(refused, json!({ "id": ["The contact is a customer."] }));
+    assert_eq!(DELETIONS_HEARD.load(Ordering::SeqCst), 0);
+    assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(1));
     Ok(())
 }
 

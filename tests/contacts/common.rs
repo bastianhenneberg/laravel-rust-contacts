@@ -297,12 +297,16 @@ pub fn field_errors(error: &laravel::Error) -> Vec<(String, Vec<String>)> {
 /// alone keep out whoever may not do what they do.
 #[cfg(feature = "mcp")]
 pub mod mcp {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use laravel::event::Event;
     use laravel::foundation::ApplicationBuilder;
     use laravel::model::create;
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
     use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_contacts::mcp::ContactsHolder;
+    use laravel_rust_contacts::{ContactDeleted, DeletionRefused};
     use laravel_rust_mcp_access::{
         Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, Reach, issue,
     };
@@ -454,6 +458,24 @@ pub mod mcp {
     /// The application with its tools, keeping every contact and every two contacts apart.
     pub fn refusing_mcp() -> Application {
         with_mcp(super::refusing_events(configure()))
+    }
+
+    /// How often a listener heard a deletion after its transaction committed, in the application of
+    /// [`refusing_once_deleted_mcp`].
+    pub static DELETIONS_HEARD: AtomicUsize = AtomicUsize::new(0);
+
+    /// The application with its tools, a listener in the transaction that refuses every deletion once its contact is
+    /// gone, after the package told of it, and one that counts the deletions it hears after the commit.
+    pub fn refusing_once_deleted_mcp() -> Application {
+        with_mcp(configure().with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<ContactDeleted>| -> laravel::Result<()> {
+                Err(DeletionRefused::because("The contact is a customer.").into())
+            });
+            events.listen(async |_: Event<ContactDeleted>| -> laravel::Result<()> {
+                DELETIONS_HEARD.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            });
+        }))
     }
 
     /// A token of `user` that reads and writes.
