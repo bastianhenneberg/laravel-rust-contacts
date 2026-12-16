@@ -46,7 +46,7 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 - With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
   the [shadcn/ui](https://ui.shadcn.com) components `alert`, `badge`, `button`, `dialog`, `field`, `input`, `select` and
   `textarea`
-- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9
+- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -59,9 +59,9 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 The package isn't on crates.io: take it from its repository, at the tag of a release.
 
 ```sh
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0                   # values, tables, functions, JSON routes, console
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0 --features ui     # with the pages
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0 --features ui,mcp # and the tools for MCP clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0                   # values, tables, functions, JSON routes, console
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui     # with the pages
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui,mcp # and the tools for MCP clients
 ```
 
 With `ui`, run `laravel contacts:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). While a
@@ -621,14 +621,14 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
   and locks those organizations before the person. With `DB_MAX_CONNECTIONS=1`, or when no other connection is free
   within a second or the pool's own wait for one, it locks only the contacts it names, as 0.1.1 did: two changes of the
   person's places at the same time may then fail on MariaDB ("record has changed since last read") or end in a deadlock
-  on MySQL, through the MCP tools, whose transaction doesn't run again; the routes run it again. A pool of at least 2
-  connections, and more than changes run at the same time, avoids it. - When a person's places keep moving to other
-  organizations while a merge or a deletion waits for them, as when one organization after another is merged into the
-  next, the change locks them for three rounds and is then answered `409` (`Stale`, `contacts_contact_changed`), to be
-  made again. On MySQL and MariaDB a place can't move once the person is locked, so this needs PostgreSQL. An
-  organization found only once the people are locked isn't waited for, as someone being placed there waits for the
-  person: while another change holds it, the change is answered `409` the same way. Through the MCP tools both answer as
-  a change made on an older version does, with `contacts_contact_changed` under `version`.
+  on MySQL. The routes run it again, the MCP tools three times at most before they answer `mcp-access.conflict`. A pool
+  of at least 2 connections, and more than changes run at the same time, avoids it. - When a person's places keep moving
+  to other organizations while a merge or a deletion waits for them, as when one organization after another is merged
+  into the next, the change locks them for three rounds and is then answered `409` (`Stale`,
+  `contacts_contact_changed`), to be made again. On MySQL and MariaDB a place can't move once the person is locked, so
+  this needs PostgreSQL. An organization found only once the people are locked isn't waited for, as someone being placed
+  there waits for the person: while another change holds it, the change is answered `409` the same way. Through the MCP
+  tools both answer as a change made on an older version does, with `contacts_contact_changed` under `version`.
 
 ## Developing
 

@@ -3,6 +3,20 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.4.0 – 2026-12-16
+
+### Changed
+
+- Built on laravel-rust-mcp-access 0.10, a public dependency of the feature `mcp`. A tool call that the database ends
+  for a conflict with another at the same time, such as a deadlock on MySQL or a changed record on MariaDB, runs again,
+  three times at most, and then answers `mcp-access.conflict`; before, it failed at once.
+
+### Upgrading
+
+- Breaking, with `mcp`: raise laravel-rust-mcp-access to `0.10` with the tag `v0.4.0`, as its CHANGELOG describes:
+  `McpHolder::may_reach` takes a `Reach`, `resource` takes the issuer, and `mcp-access.conflict` needs a translation.
+  The address book's tools do nothing outside the database that a call run again would do twice.
+
 ## 0.3.0 – 2026-12-15
 
 ### Added

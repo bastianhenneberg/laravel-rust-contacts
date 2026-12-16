@@ -46,7 +46,7 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 - Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
   und die [shadcn/ui](https://ui.shadcn.com)-Komponenten `alert`, `badge`, `button`, `dialog`, `field`, `input`,
   `select` und `textarea`
-- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9
+- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10
 
 | Feature | Vorgabe | Was es tut |
 | --- | --- | --- |
@@ -59,9 +59,9 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 Das Paket liegt nicht auf crates.io: Man bezieht es aus seinem Repository, am Tag eines Releases.
 
 ```sh
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0 --features ui     # mit den Seiten
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.3.0 --features ui,mcp # und den Werkzeugen für MCP-Clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui     # mit den Seiten
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui,mcp # und den Werkzeugen für MCP-Clients
 ```
 
 Mit `ui` danach `laravel contacts:ui` ausführen: Der Befehl schreibt die Seiten nach `resources/js` (siehe
@@ -642,10 +642,10 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
   welchen Unternehmen die Person einen Platz hat, und sperrt diese Unternehmen vor der Person. Mit
   `DB_MAX_CONNECTIONS=1`, oder wenn innerhalb einer Sekunde oder der Wartezeit des Pools keine andere Verbindung frei
   wird, sperrt sie nur die Kontakte, die sie nennt, wie 0.1.1: Zwei gleichzeitige Änderungen an den Plätzen der Person
-  können dann über die MCP-Werkzeuge, deren Transaktion nicht wiederholt wird, auf MariaDB scheitern („record has
-  changed since last read“) oder auf MySQL in einer Verklemmung enden; die Routen wiederholen sie. Ein Pool mit
-  mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das. - Ziehen die Plätze einer
-  Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie wartet, etwa weil ein
+  können dann auf MariaDB scheitern („record has changed since last read“) oder auf MySQL in einer Verklemmung enden.
+  Die Routen wiederholen sie, die MCP-Werkzeuge höchstens dreimal, bevor sie mit `mcp-access.conflict` antworten. Ein
+  Pool mit mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das. - Ziehen die Plätze
+  einer Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie wartet, etwa weil ein
   Unternehmen nach dem anderen in das nächste zusammengeführt wird, sperrt die Änderung sie drei Runden lang und wird
   dann mit `409` beantwortet (`Stale`, `contacts_contact_changed`), um sie noch einmal zu machen. Auf MySQL und MariaDB
   kann ein Platz nicht mehr ziehen, sobald die Person gesperrt ist; das braucht also PostgreSQL. Auf ein Unternehmen,
