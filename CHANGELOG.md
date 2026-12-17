@@ -3,6 +3,19 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.5.0 – 2026-12-17
+
+### Changed
+
+- Built on laravel-rust 0.4, laravel-rust-wayfinder 0.4 with `ui` and laravel-rust-mcp-access 0.11 with `mcp`. The
+  address book's own behavior stays the same.
+
+### Upgrading
+
+- Breaking: raise laravel-rust to `0.4` as its `docs/upgrade.md` describes, with `ui` laravel-rust-wayfinder to `0.4`
+  and with `mcp` laravel-rust-mcp-access to `0.11`, and take this crate with the tag `v0.5.0`. An application on
+  laravel-rust 0.3 stays on `v0.4.0`.
+
 ## 0.4.0 – 2026-12-16
 
 ### Changed

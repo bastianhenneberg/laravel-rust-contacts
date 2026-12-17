@@ -38,15 +38,15 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
+- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
   is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all of them. On PostgreSQL the migrations need a
   database user that may create the `pg_trgm` extension (see [Contacts in the application's
   database](#contacts-in-the-applications-database))
-- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
+- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
   the [shadcn/ui](https://ui.shadcn.com) components `alert`, `badge`, `button`, `dialog`, `field`, `input`, `select` and
   `textarea`
-- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10
+- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -59,9 +59,9 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 The package isn't on crates.io: take it from its repository, at the tag of a release.
 
 ```sh
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0                   # values, tables, functions, JSON routes, console
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui     # with the pages
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.4.0 --features ui,mcp # and the tools for MCP clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.5.0                   # values, tables, functions, JSON routes, console
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.5.0 --features ui     # with the pages
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.5.0 --features ui,mcp # and the tools for MCP clients
 ```
 
 With `ui`, run `laravel contacts:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). While a
