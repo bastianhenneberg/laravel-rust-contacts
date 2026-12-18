@@ -3,6 +3,15 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.5.1 – 2026-12-18
+
+### Changed
+
+- The lockfile takes laravel-rust-api-tokens 0.7.2, laravel-rust-mcp-access 0.11.2, laravel-rust-wayfinder 0.4.1,
+  rmcp 3.16, tracing 0.1.45 and mail-builder 2.0.2. What the crate asks for stays the same.
+- The agent skills under `.agents/skills` are those of laravel-rust 0.4.0, which find the framework's documentation
+  with `docs-path.mjs`.
+
 ## 0.5.0 – 2026-12-17
 
 ### Changed

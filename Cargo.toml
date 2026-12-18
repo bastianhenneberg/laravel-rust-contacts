@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-contacts"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.99"
 description = "An address book for Laravel for Rust applications: people and organizations with their email addresses, phone numbers and postal addresses."
