@@ -30,6 +30,10 @@
 //! A value that doesn't parse answers with a [`ParseError`], whose message is an English sentence, the key of its
 //! translation: the address book's answers give it in the current language, German from the package's `lang/de.json`,
 //! and an application's own `lang/<locale>.json` wins.
+//!
+//! A validation error or a conflict of the address book takes its text from `lang::get!`, and like it, a function that
+//! may answer with one panics outside a running application: call it in a request, a console command, a job or a test
+//! of the application. Parsing a value translates nothing and runs anywhere.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
