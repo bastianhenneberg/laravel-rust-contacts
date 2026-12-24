@@ -21,8 +21,11 @@ describe('useTranslation', () => {
         }
     });
 
-    it('takes the application’s wording over its own', () => {
-        const t = translate('de', { contacts: { kinds: { org: 'Firma' } } });
+    it.each([
+        ['by its whole key', { 'contacts.kinds.org': 'Firma' }],
+        ['in groups', { contacts: { kinds: { org: 'Firma' } } }],
+    ])('takes the application’s wording, shared %s, over its own', (_, translations) => {
+        const t = translate('de', translations);
 
         expect(t('contacts.kinds.org')).toBe('Firma');
         expect(t('contacts.kinds.individual')).toBe('Person');
