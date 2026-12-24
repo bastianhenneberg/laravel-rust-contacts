@@ -3,6 +3,7 @@
 //! The address comes in the body, not in the path: a path ends up in every access log.
 
 use laravel::http::{Created, NoContent};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 
@@ -72,5 +73,6 @@ pub(crate) async fn destroy<U: ContactsUser>(contact: Contact, request: Request)
 
 /// The address written, or `422` under `address` with what is wrong with it.
 pub(crate) fn address_of(written: &str) -> laravel::Result<EmailAddress> {
-    EmailAddress::parse(written).map_err(|error| InvalidInput::new().with("address", error.message()).into())
+    EmailAddress::parse(written)
+        .map_err(|error| InvalidInput::new().with("address", lang::get!(error.message())).into())
 }

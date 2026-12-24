@@ -15,6 +15,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::lang;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
@@ -33,8 +34,8 @@ use crate::messages::{
 use crate::shown;
 use crate::writing::{lock_ahead, lock_with_their_organizations};
 use crate::{
-    Contact, ContactAbility, ContactId, ContactsMessage, ContactsUser, DeletionRefused, ExportFormat, MergeRefused,
-    Seen, Stale, WrittenAffiliation, WrittenContact,
+    Contact, ContactAbility, ContactId, ContactsUser, DeletionRefused, ExportFormat, MergeRefused, Seen, Stale,
+    WrittenAffiliation, WrittenContact,
 };
 
 /// A holder of MCP tokens who may be someone the address book asks: the application's user behind a token.
@@ -80,7 +81,7 @@ pub trait ContactsHolder: McpHolder {
 /// | `contacts_unaffiliate` | `View` and `Update` | removes the person `person` from the organization `id` |
 ///
 /// They are there while the address book is [switched on](crate::address_book). Their descriptions come in the
-/// holder's language through [`ContactsUser::translate`], by their names in [`MESSAGES`](crate::MESSAGES).
+/// holder's language, the one [`McpHolder::speaking`] sets.
 ///
 /// ```ignore
 /// let tools = laravel_rust_contacts::mcp::tools::<User>(Area::Contacts);
@@ -448,13 +449,8 @@ impl<H: ContactsHolder> Tool<H> for ContactsTool<H> {
         self.action.effect()
     }
 
-    fn description(&self, user: &H) -> String {
-        let message = ContactsMessage::of(self.action.description());
-        let described = match user.contacts_user() {
-            Some(contacts_user) => contacts_user.translate(message),
-            None => message.english.to_owned(),
-        };
-        described.replace(":per_page", &PER_PAGE.to_string())
+    fn description(&self, _: &H) -> String {
+        lang::get!(self.action.description(), per_page = PER_PAGE)
     }
 
     fn input_schema(&self) -> Map<String, Value> {
@@ -528,7 +524,7 @@ fn told_as_input<T>(
     };
     if let Some(stale) = error.downcast_ref::<Stale>() {
         return Err(InvalidInput::new()
-            .with(stale_field(&stale.current), CONTACT_CHANGED)
+            .with(stale_field(&stale.current), lang::get!(CONTACT_CHANGED))
             .into());
     }
     let reason = error

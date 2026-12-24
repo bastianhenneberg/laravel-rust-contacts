@@ -10,6 +10,7 @@ use std::str::FromStr;
 
 use laravel::db::{self, col};
 use laravel::event::Event;
+use laravel::lang;
 use laravel::model::Relation;
 use laravel::str::Uuid;
 use laravel::validation::InvalidInput;
@@ -69,7 +70,7 @@ impl ExportFormat {
         match format.filter(|format| !format.is_empty()).map(str::parse) {
             None => Ok(Self::default()),
             Some(Ok(format)) => Ok(format),
-            Some(Err(error)) => Err(InvalidInput::new().with("format", ParseError::message(error)).into()),
+            Some(Err(error)) => Err(InvalidInput::new().with("format", lang::get!(error.message())).into()),
         }
     }
 
@@ -382,7 +383,7 @@ async fn affiliated(contact: &Contact) -> laravel::Result<Vec<Affiliated>> {
         .get()
         .await?;
     if rows.len() > PEOPLE_EXPORTED {
-        return Err(InvalidInput::new().with("id", EXPORT_TOO_LARGE).into());
+        return Err(InvalidInput::new().with("id", lang::get!(EXPORT_TOO_LARGE)).into());
     }
     Ok(rows
         .into_iter()

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use laravel::auth::Authenticatable;
 use serde::Serialize;
 
-use crate::{ContactId, ExportSection, MESSAGES};
+use crate::{ContactId, ExportSection};
 
 /// What someone may do in the address book, as the application decides through [`ContactsUser::may`].
 ///
@@ -41,11 +41,10 @@ pub enum ContactAbility {
     Block,
 }
 
-/// The application's user, whom the address book asks what they may do, what to show beside a contact for them, and
-/// in whose language it answers.
+/// The application's user, whom the address book asks what they may do and what to show beside a contact for them.
 ///
 /// ```ignore
-/// use laravel_rust_contacts::{ContactAbility, ContactsMessage, ContactsUser};
+/// use laravel_rust_contacts::{ContactAbility, ContactsUser};
 ///
 /// impl ContactsUser for User {
 ///     async fn may(&self, ability: ContactAbility) -> laravel::Result<bool> {
@@ -60,14 +59,6 @@ pub enum ContactAbility {
 ///             _ => return Ok(false),
 ///         };
 ///         self.has_permission(permission).await
-///     }
-///
-///     fn translate(&self, message: ContactsMessage) -> String {
-///         let key = format!("validation.{}", message.name);
-///         match laravel_rust_localization::trans(&key) {
-///             missing if missing == key => message.english.to_owned(),
-///             translated => translated,
-///         }
 ///     }
 /// }
 /// ```
@@ -93,13 +84,6 @@ pub trait ContactsUser: Authenticatable {
     fn export_sections(&self, contact: ContactId) -> impl Future<Output = laravel::Result<Vec<ExportSection>>> + Send {
         let _ = contact;
         std::future::ready(Ok(Vec::new()))
-    }
-
-    /// A message of the address book in their language, one of [`MESSAGES`]: translate it by its name, or keep it in
-    /// English. Validation errors are not asked here; the application translates them by the same names, as all of its
-    /// own.
-    fn translate(&self, message: ContactsMessage) -> String {
-        message.english.to_owned()
     }
 }
 
@@ -130,40 +114,5 @@ impl ContactLink {
             label: label.into(),
             href: href.into(),
         }
-    }
-}
-
-/// One of [`MESSAGES`], to translate in [`ContactsUser::translate`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ContactsMessage {
-    /// Its name, such as `contacts_contact_changed`.
-    pub name: &'static str,
-    /// Its English text.
-    pub english: &'static str,
-}
-
-impl ContactsMessage {
-    /// The message whose English text is `english`, one of the package's constants.
-    pub(crate) fn of(english: &'static str) -> Self {
-        let name = MESSAGES
-            .iter()
-            .find(|(_, text)| *text == english)
-            .map_or(english, |(name, _)| *name);
-        Self { name, english }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::ContactsMessage;
-    use crate::CONTACT_CHANGED;
-
-    #[test]
-    fn a_message_comes_with_its_name() {
-        let message = ContactsMessage::of(CONTACT_CHANGED);
-
-        assert_eq!(message.name, "contacts_contact_changed");
-        assert_eq!(message.english, CONTACT_CHANGED);
     }
 }

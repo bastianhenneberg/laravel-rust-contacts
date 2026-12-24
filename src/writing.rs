@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use laravel::db::{self, DatabaseError, Driver, Values, col, values};
 use laravel::errors::Status;
+use laravel::lang;
 use laravel::task;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
@@ -130,7 +131,7 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
         let checked = written.checked(default_country).await?;
         if checked.kind != before.kind && !(before.organizations.is_empty() && before.people.is_empty()) {
             let mut errors = InvalidInput::new();
-            errors.add("kind", KIND_KEPT_WHILE_AFFILIATED);
+            errors.add("kind", lang::get!(KIND_KEPT_WHILE_AFFILIATED));
             return Err(errors.into());
         }
 

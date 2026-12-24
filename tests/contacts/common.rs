@@ -13,9 +13,9 @@ use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use laravel_rust_contacts::{
-    AddressKind, Contact, ContactAbility, ContactId, ContactKind, ContactLink, ContactsMessage,
-    ContactsServiceProvider, ContactsUser, DeletingContact, DeletionRefused, EmailKind, ExportSection, MergeRefused,
-    MergingContacts, PhoneKind, WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone,
+    AddressKind, Contact, ContactAbility, ContactId, ContactKind, ContactLink, ContactsServiceProvider, ContactsUser,
+    DeletingContact, DeletionRefused, EmailKind, ExportSection, MergeRefused, MergingContacts, PhoneKind,
+    WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone,
 };
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -190,10 +190,6 @@ impl ContactsUser for User {
             .into_iter()
             .collect())
     }
-
-    fn translate(&self, message: ContactsMessage) -> String {
-        format!("[{}] {}", message.name, message.english)
-    }
 }
 
 /// A person with a given and a family name, and nothing else.
@@ -306,7 +302,7 @@ pub mod mcp {
     use laravel::testing::prelude::*;
     use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
     use laravel_rust_contacts::mcp::ContactsHolder;
-    use laravel_rust_contacts::{ContactDeleted, DeletionRefused};
+    use laravel_rust_contacts::{ContactCreated, ContactDeleted, DeletionRefused};
     use laravel_rust_mcp_access::{
         Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, Reach, issue,
     };
@@ -453,6 +449,26 @@ pub mod mcp {
                     }
                 }),
         )
+    }
+
+    /// The application with its tools, in German. It starts in `tests`, without a `lang` of its own: the German is the
+    /// package's.
+    pub fn german_mcp() -> Application {
+        with_mcp(
+            configure()
+                .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
+                .with_envs([("APP_LOCALE", "de")]),
+        )
+    }
+
+    /// The application with its tools and a listener in the transaction that turns every new contact away with a
+    /// reason, as `409`.
+    pub fn pausing_creation_mcp() -> Application {
+        with_mcp(configure().with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<ContactCreated>| -> laravel::Result<()> {
+                Err(laravel::abort_with(409, "New contacts are paused."))
+            });
+        }))
     }
 
     /// The application with its tools, keeping every contact and every two contacts apart.

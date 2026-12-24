@@ -9,6 +9,8 @@ mod concurrency;
 mod details;
 mod exporting;
 #[cfg(feature = "mcp")]
+mod languages;
+#[cfg(feature = "mcp")]
 mod mcp;
 mod merging;
 #[cfg(feature = "ui")]

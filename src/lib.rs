@@ -27,8 +27,9 @@
 //! # Ok::<(), laravel_rust_contacts::ParseError>(())
 //! ```
 //!
-//! A value that doesn't parse answers with a [`ParseError`], whose message is one of [`MESSAGES`]: an application
-//! translates them by their names.
+//! A value that doesn't parse answers with a [`ParseError`], whose message is an English sentence, the key of its
+//! translation: the address book's answers give it in the current language, German from the package's `lang/de.json`,
+//! and an application's own `lang/<locale>.json` wins.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
@@ -101,7 +102,7 @@ pub use messages::{
     AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_INVALID,
     BIRTHDAY_TOO_EARLY, CONTACT_CHANGED, COUNTRY_CODE_UNKNOWN, EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_INVALID,
     EMAIL_ADDRESS_LISTED_TWICE, EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED, EXPORT_FORMAT_UNKNOWN,
-    EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF, MESSAGES,
+    EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, KIND_UNKNOWN, MERGED_WITH_ANOTHER_KIND, MERGED_WITH_ITSELF,
     NAME_INVISIBLE_CHARACTER, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, ORGANIZATION_WITHOUT_PERSON_NAMES,
     ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PERSON_NAME_REQUIRED, PERSON_WITHOUT_ORGANIZATION_NAME,
     PHONE_NUMBER_AMBIGUOUS, PHONE_NUMBER_INVALID, PHONE_NUMBER_LISTED_TWICE, PHONE_NUMBER_WITHOUT_COUNTRY,
@@ -114,7 +115,7 @@ pub use reading::{PEOPLE_LOADED, PeopleAt, Search, find, find_many, people_at, r
 pub use switch::address_book;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
-pub use user::{ContactAbility, ContactLink, ContactsMessage, ContactsUser};
+pub use user::{ContactAbility, ContactLink, ContactsUser};
 pub use web::WebAddress;
 pub use writing::{Created, PossibleDuplicate, Shared, Stale, create, delete, update};
 pub use written::{WrittenAddress, WrittenContact, WrittenEmail, WrittenPhone};

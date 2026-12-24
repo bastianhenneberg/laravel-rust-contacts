@@ -473,10 +473,7 @@ async fn a_change_on_an_old_version_answers_with_the_contact_as_it_is(app: Appli
 
     response.assert_status(StatusCode::CONFLICT);
     let conflict = response.json();
-    assert_eq!(
-        conflict["message"],
-        json!(format!("[contacts_contact_changed] {CONTACT_CHANGED}"))
-    );
+    assert_eq!(conflict["message"], json!(CONTACT_CHANGED));
     assert_eq!(conflict["current"]["family_name"], json!("King"));
     assert_eq!(conflict["current"]["version"], json!(2));
     assert_eq!(find(lovelace.id).await?.unwrap().family_name.as_deref(), Some("King"));

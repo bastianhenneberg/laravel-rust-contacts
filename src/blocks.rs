@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use laravel::Enum;
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::model::Relation;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
@@ -98,7 +99,7 @@ pub async fn block_email_of(
         let address = listed(contact, address).await?;
         if blocked == 0 {
             return Err(InvalidInput::new()
-                .with("address", EMAIL_ADDRESS_BLOCKED_ALREADY)
+                .with("address", lang::get!(EMAIL_ADDRESS_BLOCKED_ALREADY))
                 .into());
         }
         let block = EmailBlock { address, reason, since };
@@ -140,7 +141,9 @@ pub async fn unblock_email_of(contact: ContactId, address: &EmailAddress) -> lar
             .await?;
         let address = listed(contact, address).await?;
         let Some((reason, since)) = blocked else {
-            return Err(InvalidInput::new().with("address", EMAIL_ADDRESS_NOT_BLOCKED).into());
+            return Err(InvalidInput::new()
+                .with("address", lang::get!(EMAIL_ADDRESS_NOT_BLOCKED))
+                .into());
         };
         blocks.delete().await?;
         let block = EmailBlock { address, reason, since };
@@ -168,7 +171,11 @@ async fn listed(contact: ContactId, address: &EmailAddress) -> laravel::Result<E
         .iter()
         .find(|email| email.address.canonical() == canonical)
         .map(|email| email.address.clone())
-        .ok_or_else(|| InvalidInput::new().with("address", EMAIL_ADDRESS_NOT_LISTED).into())
+        .ok_or_else(|| {
+            InvalidInput::new()
+                .with("address", lang::get!(EMAIL_ADDRESS_NOT_LISTED))
+                .into()
+        })
 }
 
 /// Blocks mail to `address` for `reason`, since `since`. An address that is blocked already stays as it is: its

@@ -14,6 +14,7 @@ categories = ["web-programming"]
 include = [
     "/src/**",
     "/database/**",
+    "/lang/**",
     "/resources/js/pages/vendor/**",
     "/resources/js/vendor/**",
     "/build.rs",

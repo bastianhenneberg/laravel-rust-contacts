@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use laravel::lang;
 use laravel::validation::{InvalidInput, Validate};
 
 use crate::folding::{fold, fold_umlauts};
@@ -241,24 +242,24 @@ impl WrittenContact {
         match self.kind {
             ContactKind::Organization => {
                 if name.is_none() {
-                    errors.add("name", ORGANIZATION_NAME_REQUIRED);
+                    errors.add("name", lang::get!(ORGANIZATION_NAME_REQUIRED));
                 }
                 if given_name.is_some() || family_name.is_some() {
-                    errors.add("given_name", ORGANIZATION_WITHOUT_PERSON_NAMES);
+                    errors.add("given_name", lang::get!(ORGANIZATION_WITHOUT_PERSON_NAMES));
                 }
                 if birthday.is_some() {
-                    errors.add("birthday", ORGANIZATION_WITHOUT_PERSONAL_DETAILS);
+                    errors.add("birthday", lang::get!(ORGANIZATION_WITHOUT_PERSONAL_DETAILS));
                 }
                 if job_title.is_some() {
-                    errors.add("job_title", ORGANIZATION_WITHOUT_PERSONAL_DETAILS);
+                    errors.add("job_title", lang::get!(ORGANIZATION_WITHOUT_PERSONAL_DETAILS));
                 }
             }
             ContactKind::Person => {
                 if name.is_some() {
-                    errors.add("name", PERSON_WITHOUT_ORGANIZATION_NAME);
+                    errors.add("name", lang::get!(PERSON_WITHOUT_ORGANIZATION_NAME));
                 }
                 if given_name.is_none() && family_name.is_none() && emails.is_empty() {
-                    errors.add("given_name", PERSON_NAME_REQUIRED);
+                    errors.add("given_name", lang::get!(PERSON_NAME_REQUIRED));
                 }
             }
         }
@@ -378,11 +379,11 @@ fn read_emails(written: Vec<WrittenEmail>, errors: &mut InvalidInput) -> Vec<(Em
                     .iter()
                     .any(|(listed, _)| listed.to_lowercase() == address.to_lowercase()) =>
             {
-                errors.add(field, EMAIL_ADDRESS_LISTED_TWICE);
+                errors.add(field, lang::get!(EMAIL_ADDRESS_LISTED_TWICE));
             }
             Ok(address) => emails.push((address, email.kind)),
             Err(error) => {
-                errors.add(field, error.message());
+                errors.add(field, lang::get!(error.message()));
             }
         }
     }
@@ -395,20 +396,20 @@ fn read_birthday(written: Option<String>, errors: &mut InvalidInput) -> Option<B
     let written = filled(written)?;
     match Birthday::parse(&written) {
         Ok(birthday) if birthday.is_after(laravel::time::today()) => {
-            errors.add("birthday", BIRTHDAY_IN_THE_FUTURE);
+            errors.add("birthday", lang::get!(BIRTHDAY_IN_THE_FUTURE));
             None
         }
         Ok(birthday) if birthday.year().is_some_and(|year| year < Birthday::EARLIEST_YEAR) => {
-            errors.add("birthday", BIRTHDAY_TOO_EARLY);
+            errors.add("birthday", lang::get!(BIRTHDAY_TOO_EARLY));
             None
         }
         Ok(birthday) => Some(birthday),
         Err(_) if has_a_short_year(&written) => {
-            errors.add("birthday", BIRTHDAY_TOO_EARLY);
+            errors.add("birthday", lang::get!(BIRTHDAY_TOO_EARLY));
             None
         }
         Err(error) => {
-            errors.add("birthday", error.message());
+            errors.add("birthday", lang::get!(error.message()));
             None
         }
     }
@@ -429,11 +430,11 @@ fn read_urls(written: Vec<String>, errors: &mut InvalidInput) -> Vec<WebAddress>
     for (index, url) in written.into_iter().enumerate() {
         match WebAddress::parse(&url) {
             Ok(url) if urls.contains(&url) => {
-                errors.add(format!("urls.{index}"), WEB_ADDRESS_LISTED_TWICE);
+                errors.add(format!("urls.{index}"), lang::get!(WEB_ADDRESS_LISTED_TWICE));
             }
             Ok(url) => urls.push(url),
             Err(error) => {
-                errors.add(format!("urls.{index}"), error.message());
+                errors.add(format!("urls.{index}"), lang::get!(error.message()));
             }
         }
     }
@@ -450,11 +451,11 @@ fn read_phones(
         let field = format!("phones.{index}.number");
         match PhoneNumber::parse(&phone.number, default_country) {
             Ok(number) if phones.iter().any(|(listed, _)| *listed == number) => {
-                errors.add(field, PHONE_NUMBER_LISTED_TWICE);
+                errors.add(field, lang::get!(PHONE_NUMBER_LISTED_TWICE));
             }
             Ok(number) => phones.push((number, phone.kind)),
             Err(error) => {
-                errors.add(field, error.message());
+                errors.add(field, lang::get!(error.message()));
             }
         }
     }
@@ -476,7 +477,7 @@ fn read_addresses(written: Vec<WrittenAddress>, errors: &mut InvalidInput) -> Ve
                 country,
             }),
             Err(error) => {
-                errors.add(format!("addresses.{index}.country"), error.message());
+                errors.add(format!("addresses.{index}.country"), lang::get!(error.message()));
             }
         }
     }

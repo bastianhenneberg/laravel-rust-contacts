@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use laravel::http::{Created, NoContent};
+use laravel::lang;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
@@ -42,7 +43,7 @@ pub(crate) fn kind_asked(kind: Option<&str>) -> laravel::Result<Option<ContactKi
     };
     match kind.parse() {
         Ok(kind) => Ok(Some(kind)),
-        Err(error) => Err(InvalidInput::new().with("kind", ParseError::message(error)).into()),
+        Err(error) => Err(InvalidInput::new().with("kind", lang::get!(error.message())).into()),
     }
 }
 
@@ -166,7 +167,7 @@ pub(crate) async fn linked(
 /// contact as it is now when someone changed it since. The browser goes to the contact's page, or back to the form
 /// with the conflict under `version`.
 pub(crate) async fn update<U: ContactsUser>(
-    user: Authenticated<U>,
+    _: Authenticated<U>,
     contact: Contact,
     request: Request,
 ) -> laravel::Result<Response> {
@@ -186,17 +187,17 @@ pub(crate) async fn update<U: ContactsUser>(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return super::in_the_browser(&*user, answer);
+        return super::in_the_browser(answer);
     }
 
-    unless_stale(&*user, answer)
+    unless_stale(answer)
 }
 
 /// `DELETE /contacts/{contact}`: deletes the contact, made on its `version`; `204`, `409` with the contact as it is
 /// now when someone changed it since, or `409` with the application's reason when it keeps the contact. The browser
 /// goes to the list, or stays with the conflict under `version` or the reason in a toast.
 pub(crate) async fn destroy<U: ContactsUser>(
-    user: Authenticated<U>,
+    _: Authenticated<U>,
     contact: Contact,
     request: Request,
 ) -> laravel::Result<Response> {
@@ -216,10 +217,10 @@ pub(crate) async fn destroy<U: ContactsUser>(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return super::in_the_browser(&*user, answer);
+        return super::in_the_browser(answer);
     }
 
-    unless_stale(&*user, answer)
+    unless_stale(answer)
 }
 
 /// `GET /contacts/create`: the form for a new contact.
@@ -250,7 +251,7 @@ pub(crate) fn with_kind_message(error: laravel::Error) -> laravel::Error {
     let mut own = InvalidInput::new();
     for (field, messages) in input.errors() {
         if field == "kind" {
-            own.add("kind", ParseError::Kind.message());
+            own.add("kind", lang::get!(ParseError::Kind.message()));
         } else {
             for message in messages {
                 own.add(field.clone(), message.clone());

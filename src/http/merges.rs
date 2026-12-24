@@ -24,7 +24,7 @@ pub(crate) struct Merging {
 /// it keeps them apart. The browser goes to the merged contact's page, or stays with the conflict under `version` or
 /// the reason in a toast.
 pub(crate) async fn store<U: ContactsUser>(
-    user: Authenticated<U>,
+    _: Authenticated<U>,
     contact: Contact,
     request: Request,
 ) -> laravel::Result<Response> {
@@ -45,10 +45,10 @@ pub(crate) async fn store<U: ContactsUser>(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return super::in_the_browser(&*user, answer);
+        return super::in_the_browser(answer);
     }
 
-    unless_stale(&*user, answer)
+    unless_stale(answer)
 }
 
 /// What the merge page reads from the query string.

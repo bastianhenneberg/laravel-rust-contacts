@@ -8,9 +8,9 @@ This is a community package. It is not made, maintained or endorsed by Laravel. 
 
 **Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that
 breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. That covers what your code reads and
-writes besides the Rust API: the JSON the routes and tools answer, the MCP tools' names and arguments, the names of
-`MESSAGES`, the pages' props, and the tables and columns your own queries and foreign keys use. Report vulnerabilities
-privately as described in
+writes besides the Rust API: the JSON the routes and tools answer, the MCP tools' names and arguments, the English texts
+of the messages, the keys of their translation, the pages' props, and the tables and columns your own queries and
+foreign keys use. Report vulnerabilities privately as described in
 [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md).
 
 ```rust,ignore
@@ -101,8 +101,7 @@ input, so taking a right away takes effect at once. With
 and add the group to your catalog:
 
 ```rust,ignore
-use laravel_rust_contacts::{ContactAbility, ContactsMessage, ContactsUser};
-use laravel_rust_localization::trans;
+use laravel_rust_contacts::{ContactAbility, ContactsUser};
 use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, permission};
 
 pub const VIEW_CONTACTS: Permission = permission!("contacts.view");
@@ -140,20 +139,12 @@ impl ContactsUser for User {
         };
         self.has_permission(permission).await
     }
-
-    fn translate(&self, message: ContactsMessage) -> String {
-        let key = format!("validation.{}", message.name);
-        match trans(&key) {
-            missing if missing == key => message.english.to_owned(),
-            translated => translated,
-        }
-    }
 }
 ```
 
 `ContactAbility` is `#[non_exhaustive]`: an ability a later version adds is refused until you name it. Every route needs
-`View`, as each answers with contacts, so a role that may change contacts needs `contacts.view` as well. `links`,
-`export_sections` and `translate` have defaults; [Who may do what](#who-may-do-what) says what they are for.
+`View`, as each answers with contacts, so a role that may change contacts needs `contacts.view` as well. `links` and
+`export_sections` have defaults; [Who may do what](#who-may-do-what) says what they are for.
 
 ## 5. What only your application knows
 
@@ -211,13 +202,11 @@ its toasts, as for the other packages. Then run `laravel wayfinder:generate`.
 
 ## 6. Translate
 
-The pages bring their wording in German and English. What the server says comes in the user's language only as you
-translate it:
+The pages bring their wording in German and English. What the server says, a field's validation, a conflict and the
+tools' descriptions, comes in the request's language, the framework's `APP_LOCALE` or `lang::set_locale`:
 
-- Register `MESSAGES` as validation messages under their names, such as with `laravel-rust-localization`'s
-  `localization.add_validation_template(name, english)` for each, and translate each name in your `validation`
-  translations; `ContactsUser::translate` gives them to the tools and the conflict notice. Untranslated, they show in
-  English.
+- German comes with the package, `lang/de.json`. For another language or your own wording, add the English text to
+  your `lang/<locale>.json`, which wins over the package's.
 - The menu's label is the key `contacts.title`: name it in your translations and share its group with the pages.
 - The permissions' labels, `permissions.groups.contacts` and `permissions.contacts.view` and the others, are your
   application's, as all of its permissions'.
@@ -241,8 +230,8 @@ ways of writing the same value are one:
 `EmailAddress` writes a domain label in Unicode only when it keeps to the scripts UTS #39 calls highly restrictive and
 doesn't look like an ASCII label, such as `раураӏ` in Cyrillic alone; any other label, such as `pаypal` with a Cyrillic
 `а`, stays in its ASCII form, as browsers show it. It accepts what the framework's `email` rule accepts, with spaces
-around it ignored. A text that doesn't parse answers with a `ParseError`, whose message is one of `MESSAGES`, under the
-name an application translates it by.
+around it ignored. A text that doesn't parse answers with a `ParseError`, whose message is an English sentence, the key
+of its translation.
 
 ## Contacts in the application's database
 
@@ -340,7 +329,7 @@ from a request, as Laravel's `TrimStrings` does.
 A person has a `birthday` and a `job_title`, an organization neither (`contacts_organization_without_personal_details`
 under the field, and a check in the database). A birthday is a day that exists, with or without its year, never in the
 future (`contacts_birthday_invalid`, `contacts_birthday_in_the_future`) and with a year from 1900 on, so that `0085` is
-refused as the slip it is (`contacts_birthday_too_early`, `Birthday::EARLIEST_YEAR`); the database keeps it to its form, as
+refused as the slip it is (`BIRTHDAY_TOO_EARLY`, `Birthday::EARLIEST_YEAR`); the database keeps it to its form, as
 `1985-04-12` or `--04-12`. Every contact has up to 20 web addresses in `urls`, the first its website, each a
 `WebAddress` (`contacts_web_address_invalid`, `contacts_web_address_listed_twice` under `urls.{index}`). A web address
 holds no space, control or invisible character: an invisible one in a host would vanish on the way to its punycode, and
@@ -412,8 +401,6 @@ methods have a default:
   who asks, so show a link only to someone who may follow it. None by default.
 - `export_sections(contact)`: what the application holds about a contact for its export, as `ExportSection`s (see
   [Exporting](#exporting)). None by default.
-- `translate(message)`: a `ContactsMessage` of `MESSAGES`, by its `name`, in the user's language; English by default.
-  Validation errors are translated by the application under the same names, as its own.
 
 ## The routes
 
@@ -514,11 +501,10 @@ Every tool answers in the order the routes do: it is gone while the address book
 that" to someone who may not, before it reads its arguments; then "not found" for an `id`, `from` or `person` without a
 contact; and only then the messages of the arguments that don't pass, by field. Only `contacts_show` follows the key of
 a merged contact. MCP has no answer like `409`: a change made on an older version answers as input that doesn't pass,
-with the message `contacts_contact_changed` under `version` (or `from_version`), and a refusal of the application with
+with the message `CONTACT_CHANGED` under `version` (or `from_version`), and a refusal of the application with
 its reason under `id` (or `from`); the client reads the contact as it is now with `contacts_show`. Tokens that only read
-see the four tools that read. The tools' descriptions are in `MESSAGES`, under the tool's name and `_tool`, such as
-`contacts_list_tool`; `ContactsUser::translate` gives them in the person's language. Keep `:per_page` in a translation:
-the tool puts in how many entries a page holds.
+see the four tools that read. The tools' descriptions come in the language `McpHolder::speaking` sets. Keep
+`:per_page` in a translation: the tool puts in how many entries a page holds.
 
 ### Personal data in the MCP log
 
@@ -560,8 +546,8 @@ page with an error toast naming the reason. `menu::<User>()` gives the entry for
 is switched on; its label is the key `contacts.title`, which your translations name. `contact_url::<User>(id)` is the
 address of a contact's page, for a link from a record of your own. The pages' wording comes in German
 and English (`vendor/contacts/i18n`); any text can be overridden under the same key in the translations your pages
-share. The messages from the server, a field's validation and a conflict among them, come in the user's language only as
-`ContactsUser::translate` gives them: translate each name of `MESSAGES`, or they show in English. Without the feature
+share. The messages from the server, a field's validation and a conflict among them, come in the request's language,
+German from the package. Without the feature
 the crate brings no Inertia and no TypeScript; the `typescript` feature alone gives the types `ts_rs::TS`.
 
 ## Console
@@ -625,10 +611,10 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
   of at least 2 connections, and more than changes run at the same time, avoids it. - When a person's places keep moving
   to other organizations while a merge or a deletion waits for them, as when one organization after another is merged
   into the next, the change locks them for three rounds and is then answered `409` (`Stale`,
-  `contacts_contact_changed`), to be made again. On MySQL and MariaDB a place can't move once the person is locked, so
+  `CONTACT_CHANGED`), to be made again. On MySQL and MariaDB a place can't move once the person is locked, so
   this needs PostgreSQL. An organization found only once the people are locked isn't waited for, as someone being placed
   there waits for the person: while another change holds it, the change is answered `409` the same way. Through the MCP
-  tools both answer as a change made on an older version does, with `contacts_contact_changed` under `version`.
+  tools both answer as a change made on an older version does, with `CONTACT_CHANGED` under `version`.
 
 ## Developing
 

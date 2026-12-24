@@ -9,9 +9,9 @@ Dies ist ein Community-Paket. Es wird nicht von Laravel gemacht, gepflegt oder e
 **Frühe Version.** Das Paket ist jung, seine API kann sich vor 1.0 noch ändern. Die Versionen folgen semver: Eine
 Änderung, die Ihren Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Hinweis in CHANGELOG.md. Dazu
 gehört, was Ihr Code neben der Rust-API liest und schreibt: das JSON, mit dem Routen und Werkzeuge antworten, Namen und
-Argumente der MCP-Werkzeuge, die Namen in `MESSAGES`, die Props der Seiten und die Tabellen und Spalten, die eigene
-Abfragen und Fremdschlüssel nutzen. Sicherheitslücken bitte vertraulich melden, wie in
-[SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md) beschrieben.
+Argumente der MCP-Werkzeuge, die englischen Texte der Meldungen als Schlüssel ihrer Übersetzung, die Props der Seiten
+und die Tabellen und Spalten, die eigene Abfragen und Fremdschlüssel nutzen. Sicherheitslücken bitte vertraulich melden,
+wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-contacts/blob/main/SECURITY.md) beschrieben.
 
 ```rust,ignore
 use laravel_rust_contacts::ContactsServiceProvider;
@@ -101,8 +101,7 @@ Seite, bevor es eine Eingabe liest; ein entzogenes Recht wirkt so sofort. Mit
 die Gruppe in den Katalog aufnehmen:
 
 ```rust,ignore
-use laravel_rust_contacts::{ContactAbility, ContactsMessage, ContactsUser};
-use laravel_rust_localization::trans;
+use laravel_rust_contacts::{ContactAbility, ContactsUser};
 use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, permission};
 
 pub const VIEW_CONTACTS: Permission = permission!("contacts.view");
@@ -140,20 +139,12 @@ impl ContactsUser for User {
         };
         self.has_permission(permission).await
     }
-
-    fn translate(&self, message: ContactsMessage) -> String {
-        let key = format!("validation.{}", message.name);
-        match trans(&key) {
-            missing if missing == key => message.english.to_owned(),
-            translated => translated,
-        }
-    }
 }
 ```
 
 `ContactAbility` ist `#[non_exhaustive]`: Ein Recht, das eine spätere Version hinzufügt, wird abgelehnt, bis die
 Anwendung es nennt. Jede Route verlangt `View`, weil jede mit Kontakten antwortet; eine Rolle, die Kontakte ändern darf,
-braucht also auch `contacts.view`. `links`, `export_sections` und `translate` haben eine Vorgabe;
+braucht also auch `contacts.view`. `links` und `export_sections` haben eine Vorgabe;
 [Wer was darf](#wer-was-darf) sagt, wofür sie da sind.
 
 ## 5. Was nur die Anwendung weiß
@@ -212,12 +203,12 @@ Toasts zeigt, wie für die anderen Pakete. Danach `laravel wayfinder:generate` a
 
 ## 6. Übersetzen
 
-Die Seiten bringen ihre Texte auf Deutsch und Englisch mit. Was der Server sagt, kommt nur so in der Sprache des
-Benutzers, wie die Anwendung es übersetzt:
+Die Seiten bringen ihre Texte auf Deutsch und Englisch mit. Was der Server sagt, die Prüfung eines Felds, ein Konflikt
+und die Beschreibungen der Werkzeuge, kommt in der Sprache der Anfrage, `APP_LOCALE` oder `lang::set_locale` des
+Frameworks:
 
-- `MESSAGES` unter ihren Namen als Validierungsmeldungen registrieren, etwa mit `laravel-rust-localization` je Eintrag
-  `localization.add_validation_template(name, english)`, und jeden Namen in den `validation`-Übersetzungen übersetzen;
-  `ContactsUser::translate` gibt sie an die Werkzeuge und den Konflikthinweis. Unübersetzt erscheinen sie englisch.
+- Deutsch bringt das Paket mit, `lang/de.json`. Für eine weitere Sprache oder eigenen Wortlaut kommt der englische Text
+  in die eigene `lang/<locale>.json`, die vor der des Pakets gilt.
 - Die Beschriftung des Menüs ist der Schlüssel `contacts.title`: ihn in den Übersetzungen nennen und seine Gruppe mit
   den Seiten teilen.
 - Die Beschriftungen der Rechte, `permissions.groups.contacts`, `permissions.contacts.view` und die anderen, gehören der
@@ -243,7 +234,7 @@ nicht speichern, und zwei Schreibweisen desselben Werts sind ein Wert:
 restrictive“ nennt, und nicht wie ein ASCII-Label aussieht, etwa `раураӏ` ganz in Kyrillisch; jedes andere, etwa
 `pаypal` mit kyrillischem `а`, bleibt in ASCII, wie Browser es zeigen. Es nimmt an, was die Framework-Regel `email`
 annimmt; Leerzeichen davor und danach zählen nicht. Ein Text, der sich nicht einlesen lässt, antwortet mit einem
-`ParseError`, dessen Meldung in `MESSAGES` steht, unter dem Namen, über den eine Anwendung sie übersetzt.
+`ParseError`, dessen Meldung ein englischer Satz ist, der Schlüssel ihrer Übersetzung.
 
 ## Kontakte in der Datenbank der Anwendung
 
@@ -349,8 +340,8 @@ Eine Person hat einen Geburtstag (`birthday`) und eine Position (`job_title`), e
 (`contacts_organization_without_personal_details` unter dem Feld, dazu eine Prüfung in der Datenbank). Ein Geburtstag
 ist ein Tag, den es gibt, mit oder ohne Jahr, nie in der Zukunft (`contacts_birthday_invalid`,
 `contacts_birthday_in_the_future`) und mit einem Jahr ab 1900, damit `0085` als der Vertipper abgelehnt wird, der es ist
-(`contacts_birthday_too_early`, `Birthday::EARLIEST_YEAR`); die Datenbank hält ihn in seiner Form, als `1985-04-12` oder `--04-12`. Jeder
-Kontakt hat bis zu 20 Webadressen in `urls`, die erste seine Website, jede eine `WebAddress`
+(`BIRTHDAY_TOO_EARLY`, `Birthday::EARLIEST_YEAR`); die Datenbank hält ihn in seiner Form, als `1985-04-12` oder
+`--04-12`. Jeder Kontakt hat bis zu 20 Webadressen in `urls`, die erste seine Website, jede eine `WebAddress`
 (`contacts_web_address_invalid`, `contacts_web_address_listed_twice` unter `urls.{index}`). Eine Webadresse hält kein
 Leer-, Steuer- oder unsichtbares Zeichen: Ein unsichtbares im Host verschwände auf dem Weg zu seinem Punycode, und die
 Adresse zeigte, wohin sie nicht führt. Eine gespeicherte Adresse, die keine ist, an diesen Funktionen vorbei
@@ -424,8 +415,6 @@ Methoden haben eine Vorgabe:
   antworten; sie hängt davon ab, wer fragt, also einen Link nur dem zeigen, der ihm folgen darf. Vorgabe: keine.
 - `export_sections(contact)`: was die Anwendung über einen Kontakt für seinen Export weiß, als `ExportSection`s (siehe
   [Exportieren](#exportieren)). Vorgabe: keine.
-- `translate(message)`: eine `ContactsMessage` aus `MESSAGES`, nach ihrem `name`, in der Sprache des Benutzers;
-  Vorgabe Englisch. Validierungsfehler übersetzt die Anwendung unter denselben Namen, wie ihre eigenen.
 
 ## Die Routen
 
@@ -527,12 +516,11 @@ Jedes Werkzeug antwortet in der Reihenfolge der Routen: Es fehlt, solange das Ad
 dürfen das nicht“ für jemanden, der nicht darf, bevor es seine Argumente liest; dann „nicht gefunden“ für eine `id`, ein
 `from` oder eine `person` ohne Kontakt; und erst dann die Meldungen der Argumente, die nicht passen, je Feld. Nur
 `contacts_show` folgt dem Schlüssel eines zusammengeführten Kontakts. MCP kennt keine Antwort wie `409`: Eine Änderung
-auf einer älteren Version antwortet wie eine Eingabe, die nicht passt, mit der Meldung `contacts_contact_changed` unter
-`version` (oder `from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er
-jetzt ist, liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die vier lesenden Werkzeuge. Die
-Beschreibungen der Werkzeuge stehen in `MESSAGES`, unter dem Namen des Werkzeugs mit `_tool`, etwa `contacts_list_tool`;
-`ContactsUser::translate` gibt sie in der Sprache der Person. Lassen Sie `:per_page` in einer Übersetzung stehen: Das
-Werkzeug setzt ein, wie viele Einträge eine Seite hat.
+auf einer älteren Version antwortet wie eine Eingabe, die nicht passt, mit der Meldung `CONTACT_CHANGED` unter `version`
+(oder `from_version`), eine Absage der Anwendung mit ihrem Grund unter `id` (oder `from`); den Kontakt, wie er jetzt
+ist, liest der Client mit `contacts_show`. Tokens, die nur lesen, sehen die vier lesenden Werkzeuge. Die Beschreibungen
+der Werkzeuge kommen in der Sprache, die `McpHolder::speaking` setzt. Lassen Sie `:per_page` in einer Übersetzung
+stehen: Das Werkzeug setzt ein, wie viele Einträge eine Seite hat.
 
 ### Personenbezogene Daten im MCP-Protokoll
 
@@ -568,19 +556,18 @@ Die Seiten lesen ihre Props aus `@/wayfinder/pages`, das `laravel wayfinder:gene
 schreibt; ihre Namen beginnen mit `Contacts`. `WayfinderServiceProvider` registrieren und nach `laravel contacts:ui`
 `laravel wayfinder:generate` ausführen, wie für die eigenen Seiten. Ihre Liste zeichnen sie mit der Tabelle der
 Anwendung, die `ContactsUi` ihnen gibt (siehe [5. Was nur die Anwendung weiß](#5-was-nur-die-anwendung-weiß)): Sie
-bekommt die Spalten, Zeilen, `query`, `pages` und Filter (`search` und `select`), die die Liste ihr gibt.
-Nach einer Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa `{ "type": "success", "message":
-"contacts.toasts.saved" }`; `vendor/contacts/toasts.ts` hält die Texte für die Stelle, an der die Anwendung ihre Toasts
-zeigt. Eine Änderung auf einer älteren Version kommt mit dem Konflikt unter `errors.version` zu ihrem Formular zurück,
-und eine, die die Anwendung abgelehnt hat, bleibt mit einem Fehler-Toast samt Grund auf ihrer Seite. `menu::<User>()`
-liefert den Eintrag für die Navigation, solange das Adressbuch eingeschaltet ist; seine Beschriftung ist der Schlüssel
-`contacts.title`, den die Übersetzungen der Anwendung nennen. `contact_url::<User>(id)` ist die Adresse der Seite eines
-Kontakts, für einen Link aus einem eigenen Datensatz. Die Texte der Seiten gibt es auf Deutsch und Englisch
-(`vendor/contacts/i18n`); jeder lässt sich unter demselben Schlüssel in den Übersetzungen überschreiben, die die Seiten
-der Anwendung teilen. Die Meldungen des Servers, darunter die Prüfung eines Felds und ein Konflikt, kommen nur so in der
-Sprache des Benutzers, wie `ContactsUser::translate` sie gibt: Die Anwendung übersetzt jeden Namen aus `MESSAGES`, sonst
-erscheinen sie englisch. Ohne das Feature bringt die Crate weder Inertia noch TypeScript mit; das Feature `typescript`
-allein gibt den Typen `ts_rs::TS`.
+bekommt die Spalten, Zeilen, `query`, `pages` und Filter (`search` und `select`), die die Liste ihr gibt. Nach einer
+Änderung trägt die Seite, zu der sie führt, `flash.toast`, etwa `{ "type": "success", "message": "contacts.toasts.saved"
+}`; `vendor/contacts/toasts.ts` hält die Texte für die Stelle, an der die Anwendung ihre Toasts zeigt. Eine Änderung auf
+einer älteren Version kommt mit dem Konflikt unter `errors.version` zu ihrem Formular zurück, und eine, die die
+Anwendung abgelehnt hat, bleibt mit einem Fehler-Toast samt Grund auf ihrer Seite. `menu::<User>()` liefert den Eintrag
+für die Navigation, solange das Adressbuch eingeschaltet ist; seine Beschriftung ist der Schlüssel `contacts.title`, den
+die Übersetzungen der Anwendung nennen. `contact_url::<User>(id)` ist die Adresse der Seite eines Kontakts, für einen
+Link aus einem eigenen Datensatz. Die Texte der Seiten gibt es auf Deutsch und Englisch (`vendor/contacts/i18n`); jeder
+lässt sich unter demselben Schlüssel in den Übersetzungen überschreiben, die die Seiten der Anwendung teilen. Die
+Meldungen des Servers, darunter die Prüfung eines Felds und ein Konflikt, kommen in der Sprache der Anfrage, Deutsch aus
+dem Paket. Ohne das Feature bringt die Crate weder Inertia noch TypeScript mit; das Feature `typescript` allein gibt den
+Typen `ts_rs::TS`.
 
 ## Konsole
 
@@ -647,11 +634,11 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
   Pool mit mindestens 2 Verbindungen, und mehr, als Änderungen gleichzeitig laufen, vermeidet das. - Ziehen die Plätze
   einer Person weiter zu anderen Unternehmen, während eine Zusammenführung oder Löschung auf sie wartet, etwa weil ein
   Unternehmen nach dem anderen in das nächste zusammengeführt wird, sperrt die Änderung sie drei Runden lang und wird
-  dann mit `409` beantwortet (`Stale`, `contacts_contact_changed`), um sie noch einmal zu machen. Auf MySQL und MariaDB
+  dann mit `409` beantwortet (`Stale`, `CONTACT_CHANGED`), um sie noch einmal zu machen. Auf MySQL und MariaDB
   kann ein Platz nicht mehr ziehen, sobald die Person gesperrt ist; das braucht also PostgreSQL. Auf ein Unternehmen,
   das sich erst nach der Sperre der Personen zeigt, wartet sie nicht, weil jemand, der dort einen Platz bekommt, auf die
   Person wartet: Solange eine andere Änderung es hält, wird sie ebenso mit `409` beantwortet. Über die MCP-Werkzeuge
-  antworten beide wie eine Änderung auf einer älteren Version, mit `contacts_contact_changed` unter `version`.
+  antworten beide wie eine Änderung auf einer älteren Version, mit `CONTACT_CHANGED` unter `version`.
 
 ## Entwickeln
 

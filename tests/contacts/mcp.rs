@@ -9,15 +9,15 @@ use laravel::feature;
 use laravel::testing::prelude::*;
 use laravel_rust_contacts::{
     CONTACT_CHANGED, ContactAbility, ContactExported, ContactId, EMAIL_ADDRESS_BLOCKED_ALREADY,
-    EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN, MESSAGES,
+    EMAIL_ADDRESS_NOT_BLOCKED, EMAIL_ADDRESS_NOT_LISTED, EXPORT_FORMAT_UNKNOWN, ExportedBy, KIND_UNKNOWN,
     NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED, PER_PAGE, TEXT_CONTROL_CHARACTER, WrittenAffiliation, address_book,
     affiliate, find,
 };
 use serde_json::Value;
 
 use crate::common::mcp::{
-    DELETIONS_HEARD, FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, reading_token, refused, refusing_mcp,
-    refusing_once_deleted_mcp, rpc, token,
+    DELETIONS_HEARD, FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, pausing_creation_mcp, reading_token,
+    refused, refusing_mcp, refusing_once_deleted_mcp, rpc, token,
 };
 use crate::common::{self, User, ada, added, count, organization, person, reads_their_organizations, recording};
 
@@ -611,15 +611,17 @@ async fn the_tools_are_listed_with_what_they_do(app: Application) -> laravel::Re
         .find(|tool| tool["name"] == json!("contacts_list"))
         .cloned()
         .unwrap_or_default();
+    let german: serde_json::Map<String, Value> = serde_json::from_str(include_str!("../../lang/de.json"))?;
     for tool in &tools {
-        let name = format!("{}_tool", tool["name"].as_str().unwrap_or_default());
-        let english = MESSAGES
-            .iter()
-            .find_map(|(listed, english)| (*listed == name).then_some(*english))
-            .unwrap_or_default();
-        let english = english.replace(":per_page", &PER_PAGE.to_string());
-        assert_eq!(tool["description"], json!(format!("[{name}] {english}")), "{name}");
+        let description = tool["description"].as_str().unwrap_or_default();
+        let english = description.replace(&format!("{PER_PAGE} to a page"), ":per_page to a page");
+        assert!(german.contains_key(&english), "{}", tool["name"]);
     }
+    assert!(
+        list["description"]
+            .as_str()
+            .is_some_and(|text| text.starts_with(&format!("Lists contacts, {PER_PAGE} to a page")))
+    );
     assert_eq!(list["annotations"]["readOnlyHint"], json!(true));
     let merge = tools
         .iter()
@@ -900,5 +902,27 @@ async fn a_change_locks_the_contacts_it_names_before_it_asks_who_may_do_it(app: 
         done(&app, &token, tool, arguments).await;
         assert_locked_first(&statements.lock().unwrap(), locks);
     }
+    Ok(())
+}
+
+#[laravel::test(app = pausing_creation_mcp)]
+async fn a_tool_turned_away_with_a_reason_tells_it_and_is_logged_as_denied(app: Application) -> laravel::Result<()> {
+    let admin = token(&User::admin().await?).await?;
+
+    let said = refused(
+        &app,
+        &admin,
+        "contacts_create",
+        json!({ "kind": "org", "name": "Initech" }),
+    )
+    .await;
+
+    assert_eq!(said, "New contacts are paused.");
+    assert_eq!(count("contacts").await?, 0);
+    let outcome: Option<String> = db::table("mcp_actions")
+        .filter(col("tool").eq("contacts_create"))
+        .value("outcome")
+        .await?;
+    assert_eq!(outcome.as_deref(), Some("denied"));
     Ok(())
 }

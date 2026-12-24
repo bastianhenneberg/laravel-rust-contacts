@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::validation::InvalidInput;
 
 use crate::events::{ContactsMerged, MergingContacts};
@@ -101,10 +102,10 @@ pub async fn merge(from: Seen, into: Seen) -> laravel::Result<Contact> {
 /// What stands between the note of the contact that stays and the note of the one that goes.
 const NOTES_APART: &str = "\n\n---\n\n";
 
-/// The validation error `message` under `from`.
+/// The validation error `message` under `from`, in the current language.
 fn refused(message: &str) -> laravel::Error {
     let mut errors = InvalidInput::new();
-    errors.add("from", message);
+    errors.add("from", lang::get!(message));
     errors.into()
 }
 

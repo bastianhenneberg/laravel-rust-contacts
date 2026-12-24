@@ -1,79 +1,83 @@
-//! An application translates the package's errors by the names in `MESSAGES`: each error's message is there, under
-//! the package's prefix.
+//! The package's messages and the German translation it brings: each message is there, under its English text.
 
-use laravel_rust_contacts::{
-    AFFILIATED_ORGANIZATION_REQUIRED, AFFILIATED_PERSON_REQUIRED, BIRTHDAY_IN_THE_FUTURE, BIRTHDAY_TOO_EARLY,
-    CONTACT_CHANGED, EMAIL_ADDRESS_BLOCKED_ALREADY, EMAIL_ADDRESS_LISTED_TWICE, EMAIL_ADDRESS_NOT_BLOCKED,
-    EMAIL_ADDRESS_NOT_LISTED, EXPORT_TOO_LARGE, KIND_KEPT_WHILE_AFFILIATED, MERGED_WITH_ANOTHER_KIND,
-    MERGED_WITH_ITSELF, MESSAGES, NAME_INVISIBLE_CHARACTER, NAME_TURNED_AROUND, ORGANIZATION_NAME_REQUIRED,
-    ORGANIZATION_WITHOUT_PERSON_NAMES, ORGANIZATION_WITHOUT_PERSONAL_DETAILS, PEOPLE_EXPORTED, PERSON_NAME_REQUIRED,
-    PERSON_WITHOUT_ORGANIZATION_NAME, PHONE_NUMBER_LISTED_TWICE, ParseError, TEXT_CONTROL_CHARACTER,
-    WEB_ADDRESS_LISTED_TWICE,
-};
+use std::collections::BTreeSet;
 
+use laravel_rust_contacts::{EXPORT_TOO_LARGE, PEOPLE_EXPORTED, ParseError};
+use serde_json::{Map, Value};
+
+/// The English texts of the package's messages, as `src/messages.rs` writes them.
+fn messages() -> Vec<String> {
+    include_str!("../src/messages.rs")
+        .split("pub const ")
+        .skip(1)
+        .map(|message| {
+            let text = message.split_once('"').expect("a message is a string").1;
+            let text = &text[..text.find("\";").expect("a message ends")];
+            let text = text.split("\\\n").map(str::trim_start).collect::<String>();
+            text.replace("\\\\", "\\").replace("\\\"", "\"")
+        })
+        .collect()
+}
+
+fn german() -> Map<String, Value> {
+    serde_json::from_str(include_str!("../lang/de.json")).expect("valid JSON")
+}
+
+/// A new message without a translation fails here, and so does the translation of one that is gone.
 #[test]
-fn every_error_has_its_message_in_the_list() {
-    for (error, name) in [
-        (ParseError::Kind, "contacts_kind_unknown"),
-        (ParseError::EmailAddress, "contacts_email_address_invalid"),
-        (ParseError::PhoneNumber, "contacts_phone_number_invalid"),
-        (
-            ParseError::PhoneNumberWithoutCountry,
-            "contacts_phone_number_without_country",
-        ),
-        (ParseError::PhoneNumberAmbiguous, "contacts_phone_number_ambiguous"),
-        (ParseError::CountryCode, "contacts_country_code_unknown"),
-        (ParseError::ExportFormat, "contacts_export_format_unknown"),
-        (ParseError::Birthday, "contacts_birthday_invalid"),
-        (ParseError::WebAddress, "contacts_web_address_invalid"),
-    ] {
-        assert!(MESSAGES.contains(&(name, error.message())), "{error:?}");
-        assert_eq!(error.to_string(), error.message());
-    }
-    assert_eq!(MESSAGES.len(), 44);
+fn every_message_is_translated_into_german() {
+    let messages = messages();
+    let german = german();
+
+    assert_eq!(messages.len(), 44);
+    assert_eq!(
+        german.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        messages.iter().map(String::as_str).collect::<BTreeSet<_>>()
+    );
+    assert!(
+        german
+            .values()
+            .all(|text| text.as_str().is_some_and(|text| !text.is_empty()))
+    );
+}
+
+/// Two messages with the same English text would share one translation.
+#[test]
+fn every_message_is_one_of_its_own() {
+    let messages = messages();
+
+    assert_eq!(messages.iter().collect::<BTreeSet<_>>().len(), messages.len());
 }
 
 #[test]
-fn the_checks_of_a_change_have_their_messages_in_the_list() {
-    for (message, name) in [
-        (PERSON_NAME_REQUIRED, "contacts_person_name_required"),
-        (
-            PERSON_WITHOUT_ORGANIZATION_NAME,
-            "contacts_person_without_organization_name",
-        ),
-        (ORGANIZATION_NAME_REQUIRED, "contacts_organization_name_required"),
-        (
-            ORGANIZATION_WITHOUT_PERSON_NAMES,
-            "contacts_organization_without_person_names",
-        ),
-        (EMAIL_ADDRESS_LISTED_TWICE, "contacts_email_address_listed_twice"),
-        (PHONE_NUMBER_LISTED_TWICE, "contacts_phone_number_listed_twice"),
-        (CONTACT_CHANGED, "contacts_contact_changed"),
-        (KIND_KEPT_WHILE_AFFILIATED, "contacts_kind_kept_while_affiliated"),
-        (AFFILIATED_PERSON_REQUIRED, "contacts_affiliated_person_required"),
-        (
-            AFFILIATED_ORGANIZATION_REQUIRED,
-            "contacts_affiliated_organization_required",
-        ),
-        (MERGED_WITH_ITSELF, "contacts_merged_with_itself"),
-        (MERGED_WITH_ANOTHER_KIND, "contacts_merged_with_another_kind"),
-        (EXPORT_TOO_LARGE, "contacts_export_too_large"),
-        (TEXT_CONTROL_CHARACTER, "contacts_text_control_character"),
-        (NAME_TURNED_AROUND, "contacts_name_turned_around"),
-        (NAME_INVISIBLE_CHARACTER, "contacts_name_invisible_character"),
-        (BIRTHDAY_IN_THE_FUTURE, "contacts_birthday_in_the_future"),
-        (BIRTHDAY_TOO_EARLY, "contacts_birthday_too_early"),
-        (WEB_ADDRESS_LISTED_TWICE, "contacts_web_address_listed_twice"),
-        (
-            ORGANIZATION_WITHOUT_PERSONAL_DETAILS,
-            "contacts_organization_without_personal_details",
-        ),
-        (EMAIL_ADDRESS_NOT_LISTED, "contacts_email_address_not_listed"),
-        (EMAIL_ADDRESS_BLOCKED_ALREADY, "contacts_email_address_blocked_already"),
-        (EMAIL_ADDRESS_NOT_BLOCKED, "contacts_email_address_not_blocked"),
+fn every_error_of_a_value_is_one_of_the_messages() {
+    let german = german();
+
+    for error in [
+        ParseError::Kind,
+        ParseError::EmailAddress,
+        ParseError::PhoneNumber,
+        ParseError::PhoneNumberWithoutCountry,
+        ParseError::PhoneNumberAmbiguous,
+        ParseError::CountryCode,
+        ParseError::ExportFormat,
+        ParseError::Birthday,
+        ParseError::WebAddress,
     ] {
-        assert!(MESSAGES.contains(&(name, message)), "{name}");
+        assert!(german.contains_key(error.message()), "{error:?}");
+        assert_eq!(error.to_string(), error.message());
     }
-    // The limit the message names is the one the export holds to.
+}
+
+/// The limit the message names is the one the export holds to, in both languages.
+#[test]
+fn the_export_names_its_limit() {
+    let german = german();
+
     assert!(EXPORT_TOO_LARGE.contains("10,000") && PEOPLE_EXPORTED == 10_000);
+    assert!(
+        german[EXPORT_TOO_LARGE]
+            .as_str()
+            .is_some_and(|text| text.contains("10.000"))
+    );
 }

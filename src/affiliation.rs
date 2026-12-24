@@ -3,6 +3,7 @@
 use std::fmt;
 
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::model::model;
 use laravel::validation::{InvalidInput, Validate};
 
@@ -177,10 +178,10 @@ fn between(person: ContactId, organization: ContactId) -> db::Builder<Affiliatio
 fn refuse_wrong_kinds(person: &Contact, organization: &Contact) -> laravel::Result<()> {
     let mut errors = InvalidInput::new();
     if person.kind != ContactKind::Person {
-        errors.add("person", AFFILIATED_PERSON_REQUIRED);
+        errors.add("person", lang::get!(AFFILIATED_PERSON_REQUIRED));
     }
     if organization.kind != ContactKind::Organization {
-        errors.add("organization", AFFILIATED_ORGANIZATION_REQUIRED);
+        errors.add("organization", lang::get!(AFFILIATED_ORGANIZATION_REQUIRED));
     }
     if errors.is_empty() { Ok(()) } else { Err(errors.into()) }
 }

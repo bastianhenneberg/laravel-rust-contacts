@@ -13,13 +13,14 @@ pub(crate) mod people;
 use std::marker::PhantomData;
 
 use laravel::http::{Middleware, Next};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Serialize;
 
 use crate::messages::CONTACT_CHANGED;
 use crate::settings::Settings;
-use crate::{Contact, ContactAbility, ContactsMessage, ContactsUser, Stale, WrittenContact};
+use crate::{Contact, ContactAbility, ContactsUser, Stale, WrittenContact};
 
 /// How many contacts, or people of an organization, a page of the routes holds.
 pub const PER_PAGE: u64 = 25;
@@ -147,13 +148,10 @@ impl Toast {
 }
 
 /// `answer` for a browser: a change made on an old version comes back to the form as an error under `version`, in
-/// `user`'s language, and a change the application refused as an error toast with its reason; the browser stays on
+/// the current language, and a change the application refused as an error toast with its reason; the browser stays on
 /// the page it came from.
 #[cfg(feature = "ui")]
-pub(crate) fn in_the_browser<U: ContactsUser>(
-    user: &U,
-    answer: laravel::Result<Response>,
-) -> laravel::Result<Response> {
+pub(crate) fn in_the_browser(answer: laravel::Result<Response>) -> laravel::Result<Response> {
     use crate::{DeletionRefused, MergeRefused};
 
     let Err(error) = answer else {
@@ -161,7 +159,7 @@ pub(crate) fn in_the_browser<U: ContactsUser>(
     };
     if error.downcast_ref::<Stale>().is_some() {
         let mut errors = InvalidInput::new();
-        errors.add("version", user.translate(ContactsMessage::of(CONTACT_CHANGED)));
+        errors.add("version", lang::get!(CONTACT_CHANGED));
         return Err(errors.into());
     }
     let reason = if let Some(refused) = error.downcast_ref::<DeletionRefused>() {
@@ -189,9 +187,9 @@ struct Conflict<'a> {
     current: &'a Contact,
 }
 
-/// `answer`, or, when the change was refused as [`Stale`], `409` with the message in `user`'s language and the contact
+/// `answer`, or, when the change was refused as [`Stale`], `409` with the message in the current language and the contact
 /// as it is now, so the client can show what changed and make its change again.
-pub(crate) fn unless_stale<U: ContactsUser>(user: &U, answer: laravel::Result<Response>) -> laravel::Result<Response> {
+pub(crate) fn unless_stale(answer: laravel::Result<Response>) -> laravel::Result<Response> {
     let Err(error) = answer else {
         return answer;
     };
@@ -199,7 +197,7 @@ pub(crate) fn unless_stale<U: ContactsUser>(user: &U, answer: laravel::Result<Re
         return Err(error);
     };
     let conflict = Conflict {
-        message: user.translate(ContactsMessage::of(CONTACT_CHANGED)),
+        message: lang::get!(CONTACT_CHANGED),
         current: &stale.current,
     };
     Ok((StatusCode::CONFLICT, Json(conflict)).into_response())

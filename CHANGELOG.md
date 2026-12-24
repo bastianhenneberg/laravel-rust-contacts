@@ -5,17 +5,42 @@ All notable changes to this crate are documented here. The format follows
 
 ## Unreleased
 
+The address book's messages come with their German translation, in the language of the request.
+
+### Upgrading
+
+1. `MESSAGES` and `ContactsMessage` are gone, and with them the names an application translated the messages under.
+   Delete the translations under `validation.contacts_…`: German comes with the package. For another language or your
+   own wording, add the English text to your `lang/<locale>.json`, which wins over the package's; keep `:per_page` in
+   the description of `contacts_list`. The language is the framework's, `APP_LOCALE` or `lang::set_locale`, which
+   laravel-rust-localization sets from 0.8.1 on.
+2. `ContactsUser::translate` is gone: delete it from your user. A tool's description comes in the language
+   `McpHolder::speaking` sets, from the same translations.
+
+### Added
+
+- The German translation of every message, `lang/de.json`, looked up by the framework.
+
 ### Changed
 
 - Built on laravel-rust-support 0.2 and, with `mcp`, laravel-rust-mcp-access 0.13; the lockfile takes
   laravel-rust-wayfinder 0.5.1. The `MenuItem` this crate passes on is laravel-rust-support 0.2's, the type the
   other packages of this author give from now on, so one list holds all their entries. An application raises
   laravel-rust-mcp-access to 0.13 and laravel-rust-api-tokens to 0.9 in the same step, as their upgrade notes describe.
+  A tool's refusal with a reason other than `403`, `404` and a validation error, such as a listener's `409`, now
+  reaches the client with that reason and is logged as `denied`.
+- A validation error (`422`), the conflict of a change made on an old version (`409`) and a tool's description come in
+  the request's language, through `lang::get!`, instead of in English for the application to translate afterwards,
+  which laravel-rust-localization 0.9 no longer does.
 
 ### Fixed
 
 - The address book's pages show the wording an application overrides with laravel-rust-localization 0.9 as well, which
   shares every text by its whole key (`"contacts.title"`) instead of in groups. Both forms work.
+
+### Removed
+
+- `MESSAGES`, `ContactsMessage` and `ContactsUser::translate`.
 
 ## 0.6.0 – 2026-12-23
 

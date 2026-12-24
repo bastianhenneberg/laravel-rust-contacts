@@ -46,6 +46,7 @@ impl ServiceProvider for ContactsServiceProvider {
     fn register(&self, app: &mut Registrar) {
         app.instance(self.settings);
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
     }
 }
