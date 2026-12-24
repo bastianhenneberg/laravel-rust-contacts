@@ -53,7 +53,8 @@ When skills disagree, the Laravel for Rust skills win for anything the framework
   and a test names the case the standard decides.
 - A value is a type made only by parsing, never a string checked later: what isn't valid can't be stored, and two ways
   of writing the same value are one.
-- Every error the package reports as text is in `MESSAGES` (`laravel_rust_support::messages!`), under its name.
+- Every text the package answers with goes through `laravel::lang`, its English as the key, and its German is in
+  `lang/de.json`.
 - The package knows nothing of an application's roles, customers or files: who may do what, and what else points at
   a contact, the application answers through the package's traits and events.
 - Every new dependency is justified (license, maintenance, why the framework doesn't cover it) in a comment next to
