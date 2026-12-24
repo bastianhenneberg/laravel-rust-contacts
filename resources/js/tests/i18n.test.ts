@@ -2,6 +2,8 @@ import { usePage } from '@inertiajs/react';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import { messages, useTranslation } from '../vendor/contacts/i18n';
+import { toasts } from '../vendor/contacts/toasts';
+import serverGerman from '../../../lang/de.json';
 
 function translate(locale: string | undefined, translations?: object) {
     vi.mocked(usePage).mockReturnValue({ props: { locale, translations } } as unknown as ReturnType<typeof usePage>);
@@ -39,6 +41,17 @@ describe('useTranslation', () => {
         expect(t('contacts.show.more_people', { shown: 1, count: 2, constructor: 'x' })).toBe(
             'The first 1 of 2 people.',
         );
+    });
+
+    it('never addresses the reader as “Sie” in German', () => {
+        const german = [...Object.entries(messages.de), ...Object.entries(toasts.de), ...Object.entries(serverGerman)];
+        // “Sie” before a verb of one person is a thing, such as a contact, not the reader.
+        const formal = /\bSie\b(?! (?:wird|geht|ist|hat)\b)|\b(?:Ihnen|Ihre?[mnrs]?)\b/;
+
+        expect(german.length).toBeGreaterThan(100);
+        for (const [key, text] of german) {
+            expect(text, key).not.toMatch(formal);
+        }
     });
 
     it('has every text in German and English, and no empty one', () => {
