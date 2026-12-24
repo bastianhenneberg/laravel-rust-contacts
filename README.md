@@ -59,9 +59,9 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 The package isn't on crates.io: take it from its repository, at the tag of a release.
 
 ```sh
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0                   # values, tables, functions, JSON routes, console
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0 --features ui     # with the pages
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0 --features ui,mcp # and the tools for MCP clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0                   # values, tables, functions, JSON routes, console
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0 --features ui     # with the pages
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0 --features ui,mcp # and the tools for MCP clients
 ```
 
 With `ui`, run `laravel contacts:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)). While a

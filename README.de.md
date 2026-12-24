@@ -59,9 +59,9 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 Das Paket liegt nicht auf crates.io: Man bezieht es aus seinem Repository, am Tag eines Releases.
 
 ```sh
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0 --features ui     # mit den Seiten
-cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.6.0 --features ui,mcp # und den Werkzeugen für MCP-Clients
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0                   # Werte, Tabellen, Funktionen, JSON-Routen, Konsole
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0 --features ui     # mit den Seiten
+cargo add laravel-rust-contacts --git https://github.com/bastianhenneberg/laravel-rust-contacts --tag v0.7.0 --features ui,mcp # und den Werkzeugen für MCP-Clients
 ```
 
 Mit `ui` danach `laravel contacts:ui` ausführen: Der Befehl schreibt die Seiten nach `resources/js` (siehe
