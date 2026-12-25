@@ -43,10 +43,10 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen. Auf PostgreSQL brauchen die Migrationen
   einen Datenbankbenutzer, der die Erweiterung `pg_trgm` anlegen darf (siehe
   [Kontakte in der Datenbank der Anwendung](#kontakte-in-der-datenbank-der-anwendung))
-- Mit `ui`: `laravel-rust-wayfinder` 0.4 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
+- Mit `ui`: `laravel-rust-wayfinder` 0.5 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
   und die [shadcn/ui](https://ui.shadcn.com)-Komponenten `alert`, `badge`, `button`, `dialog`, `field`, `input`,
   `select` und `textarea`
-- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11
+- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14
 
 | Feature | Vorgabe | Was es tut |
 | --- | --- | --- |
@@ -496,6 +496,11 @@ impl ContactsUser for User {
     }
 }
 ```
+
+Ein Agent an einem Eingang (`McpEntrance`) von laravel-rust-mcp-access kommt ohne Token: `current_token()` ist für ihn
+`None` wie im Browser, und diese Prüfung gäbe ihm die Sonderrechte. Lassen Sie sie dort weg, wo der `caller` Ihres
+Eingangs den Inhaber baut, etwa mit `is_super_admin: false`; ein Agent handelt dann mit dem, was die Rollen der Person
+geben.
 
 | Werkzeug | Recht | Argumente | Antwort |
 |---|---|---|---|

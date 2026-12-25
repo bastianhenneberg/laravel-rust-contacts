@@ -43,10 +43,10 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all of them. On PostgreSQL the migrations need a
   database user that may create the `pg_trgm` extension (see [Contacts in the application's
   database](#contacts-in-the-applications-database))
-- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
+- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
   the [shadcn/ui](https://ui.shadcn.com) components `alert`, `badge`, `button`, `dialog`, `field`, `input`, `select` and
   `textarea`
-- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11
+- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -481,6 +481,10 @@ impl ContactsUser for User {
     }
 }
 ```
+
+An agent at one of your laravel-rust-mcp-access entrances (`McpEntrance`) comes without a token, so `current_token()` is
+`None` for it as in the browser, and this check would give it the super powers. Leave them out where your entrance's
+`caller` builds the holder, such as with `is_super_admin: false`: an agent then acts with what the person's roles give.
 
 | Tool | Ability | Arguments | Answer |
 |---|---|---|---|
