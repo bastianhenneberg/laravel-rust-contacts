@@ -16,8 +16,8 @@ use laravel_rust_contacts::{
 use serde_json::Value;
 
 use crate::common::mcp::{
-    DELETIONS_HEARD, FORBIDDEN, NOT_FOUND, call, create_mcp, done, invalid, pausing_creation_mcp, reading_token,
-    refused, refusing_mcp, refusing_once_deleted_mcp, rpc, token,
+    DELETIONS_HEARD, FORBIDDEN, NOT_FOUND, call, call_as_agent, create_mcp, done, invalid, pausing_creation_mcp,
+    reading_token, refused, refusing_mcp, refusing_once_deleted_mcp, rpc, token,
 };
 use crate::common::{self, User, ada, added, count, organization, person, reads_their_organizations, recording};
 
@@ -152,6 +152,60 @@ async fn someone_who_may_not_is_refused_before_their_arguments_are_read(app: App
     }
     assert_eq!(count("contacts").await?, 2);
     assert_eq!(find(lovelace.id).await?.map(|contact| contact.version), Some(1));
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn an_agent_acts_only_as_far_as_its_person_and_its_access_may(app: Application) -> laravel::Result<()> {
+    let engines = added(organization("Analytical Engines Ltd")).await?;
+    let lovelace = added(ada()).await?;
+    let nobody = User::may_do(&[]).await?.id.to_string();
+    let creator = User::may_do(&[ContactAbility::View, ContactAbility::Create])
+        .await?
+        .id
+        .to_string();
+
+    for (tool, _, arguments) in every_tool(engines.id, lovelace.id) {
+        let answer = call_as_agent(&app, &nobody, tool, arguments).await;
+        assert_eq!(
+            answer["result"]["content"][0]["text"],
+            json!(FORBIDDEN),
+            "{tool}: {answer}"
+        );
+    }
+    let reading = call_as_agent(
+        &app,
+        &format!("{creator};read"),
+        "contacts_create",
+        json!({ "kind": "org", "name": "Difference Engines" }),
+    )
+    .await;
+    assert_eq!(
+        reading["error"]["message"],
+        json!("Unknown tool: contacts_create"),
+        "{reading}"
+    );
+    assert_eq!(count("contacts").await?, 2);
+
+    let created = call_as_agent(
+        &app,
+        &creator,
+        "contacts_create",
+        json!({ "kind": "org", "name": "Difference Engines" }),
+    )
+    .await;
+    assert_eq!(created["result"]["isError"], json!(false), "{created}");
+    let id = ContactId::new(
+        created["result"]["structuredContent"]["contact"]["id"]
+            .as_i64()
+            .unwrap_or_default(),
+    );
+    assert_eq!(
+        find(id).await?.map(|contact| contact.display_name.as_str().to_owned()),
+        Some("Difference Engines".to_owned())
+    );
+    assert_eq!(count("contacts").await?, 3);
 
     Ok(())
 }
