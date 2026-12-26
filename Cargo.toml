@@ -37,7 +37,7 @@ laravel-rust-support = "0.2.1"
 serde = { version = "1", features = ["derive"] }
 # Both come with the framework, whose `email` rule is built on them: email_address (MIT/Apache-2.0) checks the local
 # part as RFC 5322 defines it, idna (MIT/Apache-2.0, servo) the domain as UTS #46 and IDNA 2008 define it.
-email_address = { version = "0.2.9", default-features = false }
+email_address = { version = "0.3.1", default-features = false }
 idna = "1"
 # Unicode's character properties from ICU4X (Unicode-3.0, the Unicode Consortium), which idna already brings for its
 # mapping: a character's general category, to refuse invisible and bidi control characters in an address.
