@@ -38,7 +38,7 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
+- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
   is kept
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 or SQLite; the tests run on all of them. On PostgreSQL the migrations need a
   database user that may create the `pg_trgm` extension (see [Contacts in the application's
@@ -46,7 +46,7 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 - With `ui`: `laravel-rust-wayfinder` 0.5 in the application, for the pages' types, `react` 19, `@inertiajs/react` 3 and
   the [shadcn/ui](https://ui.shadcn.com) components `alert`, `badge`, `button`, `dialog`, `field`, `input`, `select` and
   `textarea`
-- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14
+- With `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.15
 
 | Feature | Default | What it does |
 | --- | --- | --- |
@@ -102,18 +102,18 @@ and add the group to your catalog:
 
 ```rust,ignore
 use laravel_rust_contacts::{ContactAbility, ContactsUser};
-use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, permission};
+use laravel_rust_permissions::{HasPermissions, Permission, PermissionGroup, text};
 
-pub const VIEW_CONTACTS: Permission = permission!("contacts.view");
-pub const CREATE_CONTACTS: Permission = permission!("contacts.create");
-pub const UPDATE_CONTACTS: Permission = permission!("contacts.update");
-pub const DELETE_CONTACTS: Permission = permission!("contacts.delete");
-pub const MERGE_CONTACTS: Permission = permission!("contacts.merge");
-pub const EXPORT_CONTACTS: Permission = permission!("contacts.export");
-pub const BLOCK_CONTACT_EMAILS: Permission = permission!("contacts.block");
+pub const VIEW_CONTACTS: Permission = Permission::new("contacts.view", text!("View contacts"));
+pub const CREATE_CONTACTS: Permission = Permission::new("contacts.create", text!("Create contacts"));
+pub const UPDATE_CONTACTS: Permission = Permission::new("contacts.update", text!("Edit contacts"));
+pub const DELETE_CONTACTS: Permission = Permission::new("contacts.delete", text!("Delete contacts"));
+pub const MERGE_CONTACTS: Permission = Permission::new("contacts.merge", text!("Merge contacts"));
+pub const EXPORT_CONTACTS: Permission = Permission::new("contacts.export", text!("Export contacts"));
+pub const BLOCK_CONTACT_EMAILS: Permission = Permission::new("contacts.block", text!("Block contact emails"));
 
 pub const CONTACTS: PermissionGroup = PermissionGroup::new(
-    "permissions.groups.contacts",
+    text!("Contacts"),
     &[
         VIEW_CONTACTS,
         CREATE_CONTACTS,
@@ -141,6 +141,9 @@ impl ContactsUser for User {
     }
 }
 ```
+
+Each label is the permission's English text. Translate it in your `lang/<locale>.json` with that text as the key, such
+as `"View contacts": "Kontakte ansehen"`.
 
 `ContactAbility` is `#[non_exhaustive]`: an ability a later version adds is refused until you name it. Every route needs
 `View`, as each answers with contacts, so a role that may change contacts needs `contacts.view` as well. `links` and
