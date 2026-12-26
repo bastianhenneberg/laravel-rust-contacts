@@ -19,6 +19,11 @@ its 0.13: each permission is `Permission::new("contacts.view", text!("View conta
 
 - Built on laravel-rust-mcp-access 0.15 and laravel-rust-support 0.2.1.
 
+### Documentation
+
+- `ContactsHolder` says that an agent at an MCP entrance calls without a token, and what that means for a super
+  admin's powers.
+
 ## 0.8.0 – 2026-12-25
 
 The tools run on laravel-rust-mcp-access 0.14, whose entrances let in agents the application checks itself.
@@ -26,10 +31,10 @@ The tools run on laravel-rust-mcp-access 0.14, whose entrances let in agents the
 ### Upgrading
 
 Raise laravel-rust-mcp-access to 0.14 in the same step and run `laravel migrate`, as its upgrade notes describe. The
-tools need nothing more: an agent acts as the person its entrance names, with that person's `may`. A `may` that keeps a
-super admin's powers to the browser and to tokens that open an area for them by asking whether
-`current_token()` is `None` gives them to an agent as well, which comes without a token: leave them out where your
-entrance's `caller` builds the holder (README, MCP).
+tools need nothing more: an agent acts as the person its entrance names, with that person's `may`. An agent comes
+without a token, so `current_token()` is `None` for it, as in the browser. If your `may` grants a super admin's powers
+when there is no token, an agent gets them too: leave them out where your entrance's `caller` builds the holder
+(README, MCP).
 
 ### Changed
 

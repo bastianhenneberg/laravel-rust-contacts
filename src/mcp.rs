@@ -1,7 +1,7 @@
 //! The address book's tools for MCP clients, on laravel-rust-mcp-access: what the routes do, through the same
 //! functions, for the same people.
 //!
-//! Each tool first asks the application whether the token's holder may view contacts and do what the tool does, as
+//! Each tool first asks the application whether the holder may view contacts and do what the tool does, as
 //! every route does, and answers "you may not do that" to anyone who may not, before it reads its arguments. A tool
 //! that names a contact by `id` then answers "not found" for a key without a contact, and only then reads the rest of
 //! its arguments. A change made on an old version, or one the application refuses, answers as input that doesn't pass:
@@ -55,7 +55,12 @@ use crate::{
 /// The tools ask [`ContactsUser::may`], [`links`](ContactsUser::links) and
 /// [`export_sections`](ContactsUser::export_sections) of this user, not of the token. An application whose tokens let
 /// someone do less than in the browser, such as one where a super admin holds their super powers only through a token
-/// that opens an area for them, answers there as the token of the current request lets them act.
+/// that opens an area for them, answers there as the token of the current request lets them act: with
+/// `laravel_rust_api_tokens::current_token()`, which is the token of the MCP call.
+///
+/// An agent at one of the application's MCP entrances (`McpEntrance`) calls without a token: `current_token()` is
+/// `None` for it, as in the browser. Where its entrance's `caller` builds the holder, leave out whatever the person
+/// holds only in the browser, such as a super admin's powers.
 pub trait ContactsHolder: McpHolder {
     /// The application's user, whom the address book asks what they may do.
     type User: ContactsUser;
