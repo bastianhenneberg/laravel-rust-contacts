@@ -3,6 +3,27 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.0 – 2026-12-28
+
+The address book runs on laravel-rust 0.7.
+
+### Upgrading
+
+This release requires laravel-rust 0.7. Upgrade the application to it first, as its `docs/upgrade.md` describes for
+0.6 and 0.7, and raise this dependency to `0.10` in the same step, with laravel-rust-support 0.3,
+laravel-rust-mcp-access 0.16 and laravel-rust-wayfinder 0.6: an application on laravel-rust 0.7 can't use a crate
+built for 0.5, and `MenuItem` is one type only where every package uses the same laravel-rust-support. With `ui`, run
+`laravel contacts:ui`, then `laravel wayfinder:generate`, as after every update.
+
+- No table and no route parameter of this crate has another name: every model names its table, and the framework's
+  new rules for plurals and singulars (its 0.6) give `contacts` for `contact_id` as before. There is no migration.
+- The address book's code and the README's examples stay the same.
+
+### Changed
+
+- **Breaking:** built on laravel-rust 0.7, laravel-rust-support 0.3 (whose `MenuItem` this crate re-exports),
+  laravel-rust-mcp-access 0.16 and, with `ui`, laravel-rust-wayfinder 0.6.
+
 ## 0.9.0 – 2026-12-26
 
 The tools run on laravel-rust-mcp-access 0.15, whose areas are abilities with an English label made by `text!`.
