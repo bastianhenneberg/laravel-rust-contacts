@@ -126,7 +126,7 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
     let default_country = laravel::resolve::<Settings>().await?.default_country;
 
     let id = seen.id;
-    db::transaction_with_attempts(ATTEMPTS, async move |_| {
+    Box::pin(db::transaction_with_attempts(ATTEMPTS, async move |_| {
         let before = locked(seen).await?;
         let checked = written.checked(default_country).await?;
         if checked.kind != before.kind && !(before.organizations.is_empty() && before.people.is_empty()) {
@@ -150,7 +150,7 @@ pub async fn update(seen: Seen, written: WrittenContact) -> laravel::Result<Cont
         .dispatch()
         .await?;
         Ok(after)
-    })
+    }))
     .await
 }
 

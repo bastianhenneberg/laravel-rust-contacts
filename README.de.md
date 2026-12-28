@@ -38,15 +38,15 @@ routing.web(|route| route.prefix("/crm").group(laravel_rust_contacts::routes::<U
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.5 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der
+- `laravel-rust` 0.7 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der
   Schalter steht
 - PostgreSQL, MySQL 8.4, MariaDB 11.8 oder SQLite; die Tests laufen auf allen. Auf PostgreSQL brauchen die Migrationen
   einen Datenbankbenutzer, der die Erweiterung `pg_trgm` anlegen darf (siehe
   [Kontakte in der Datenbank der Anwendung](#kontakte-in-der-datenbank-der-anwendung))
-- Mit `ui`: `laravel-rust-wayfinder` 0.5 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
+- Mit `ui`: `laravel-rust-wayfinder` 0.6 in der Anwendung, für die Typen der Seiten, `react` 19, `@inertiajs/react` 3
   und die [shadcn/ui](https://ui.shadcn.com)-Komponenten `alert`, `badge`, `button`, `dialog`, `field`, `input`,
   `select` und `textarea`
-- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.15
+- Mit `mcp`: [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.16
 
 | Feature | Vorgabe | Was es tut |
 | --- | --- | --- |
