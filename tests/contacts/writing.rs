@@ -388,15 +388,31 @@ async fn the_application_refuses_a_deletion_before_anything_is_deleted(_app: App
     Ok(())
 }
 
-/// An application whose audit log fails to write the deletion's entry.
+/// An application whose audit log fails to write the entry of a change or a deletion.
 fn failing_audit() -> Application {
     common::configure()
         .with_events(|events, _| {
-            events.listen_at_dispatch(async |_: Event<ContactDeleted>| -> laravel::Result<()> {
-                Err(laravel::Error::new(500, std::io::Error::other("the audit log is full")))
-            });
+            events.listen_at_dispatch(async |_: Event<ContactUpdated>| audit_log_full());
+            events.listen_at_dispatch(async |_: Event<ContactDeleted>| audit_log_full());
         })
         .create()
+}
+
+fn audit_log_full() -> laravel::Result<()> {
+    Err(laravel::Error::new(500, std::io::Error::other("the audit log is full")))
+}
+
+#[laravel::test(app = failing_audit)]
+async fn a_listener_in_the_transaction_that_fails_undoes_the_change(_app: Application) -> laravel::Result<()> {
+    let contact = added(ada()).await?;
+
+    let error = update(contact.seen(), person("Grace", "Hopper")).await.unwrap_err();
+
+    assert_eq!(error.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(find(contact.id).await?, Some(contact));
+    assert_eq!(count("contact_emails").await?, 2);
+    assert_eq!(count("contact_phones").await?, 2);
+    Ok(())
 }
 
 #[laravel::test(app = failing_audit)]
