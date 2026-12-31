@@ -3,6 +3,17 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.1 – 2026-12-31
+
+The crate's code is that of 0.10.0; there is nothing to do when upgrading.
+
+### Changed
+
+- A test holds that a change whose listener fails in its transaction, such as an audit log that can't write its entry,
+  leaves the contact and its entries as they were. Until now only the deletion had one.
+- The checks of the pages run with vite-plus 1.12.0, which closes five vulnerabilities `npm audit` reported in the
+  development tools. An application never gets them from this crate.
+
 ## 0.10.0 – 2026-12-28
 
 The address book runs on laravel-rust 0.7.
