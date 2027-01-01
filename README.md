@@ -627,8 +627,9 @@ After `cargo update`, run `laravel contacts:ui` with `ui`, then `laravel wayfind
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
 `cargo test --all-features --locked` with `DATABASE_URL` naming a PostgreSQL, MySQL, MariaDB or SQLite database,
-`cargo deny check`. `scripts/rust-like-ci.sh` runs CI's Rust, Core alone and database jobs in Docker with the Rust CI
-pins. The pages: `npm ci`, then `npm test`, `npm run types:check` and `npm run check`; after a change of a page's
+`cargo deny check`. `scripts/check-features.sh` lints the library with every combination of the features, as CI's job
+Features does. `scripts/rust-like-ci.sh` runs CI's Rust, Core alone, Features and database jobs in Docker with the Rust
+CI pins. The pages: `npm ci`, then `npm test`, `npm run types:check` and `npm run check`; after a change of a page's
 props, `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` writes `resources/js/wayfinder` anew.
 The tests of two changes at the same time, through the MCP tools and the routes, empty their database: the suite leaves
 them out, and they run only when `CONTACTS_CONCURRENCY` names the same database as `DATABASE_URL`. CI runs them on a

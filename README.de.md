@@ -652,9 +652,10 @@ Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
 
 `cargo fmt --all`, `cargo clippy --all-targets --all-features --locked -- -D warnings`,
 `cargo test --all-features --locked` mit `DATABASE_URL` auf eine PostgreSQL-, MySQL-, MariaDB- oder SQLite-Datenbank,
-`cargo deny check`. `scripts/rust-like-ci.sh` führt die Jobs Rust, Core alone und die Datenbank-Jobs der CI in Docker
-mit der dort festgelegten Rust-Version aus. Die Seiten: `npm ci`, dann `npm test`, `npm run types:check` und
-`npm run check`; nach einer Änderung an den Props einer Seite schreibt
+`cargo deny check`. `scripts/check-features.sh` prüft die Bibliothek mit clippy in jeder Kombination der Features,
+wie der Job Features der CI. `scripts/rust-like-ci.sh` führt die Jobs Rust, Core alone, Features und die Datenbank-Jobs
+der CI in Docker mit der dort festgelegten Rust-Version aus. Die Seiten: `npm ci`, dann `npm test`,
+`npm run types:check` und `npm run check`; nach einer Änderung an den Props einer Seite schreibt
 `CONTACTS_BLESS=1 cargo test --all-features the_types_of_the_pages` `resources/js/wayfinder` neu.
 Die Tests zweier gleichzeitiger Änderungen, über die MCP-Werkzeuge und die Routen, leeren ihre Datenbank: Die Suite
 lässt sie aus, und sie laufen nur, wenn `CONTACTS_CONCURRENCY` dieselbe Datenbank nennt wie `DATABASE_URL`. Die CI
