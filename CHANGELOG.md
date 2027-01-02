@@ -3,6 +3,15 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+The crate's code is that of 0.10.1; there is nothing to do when upgrading.
+
+### Changed
+
+- CI lints the library and its tests with every combination of the features (`scripts/check-features.sh`), so a
+  break that only some of them show comes out at once.
+
 ## 0.10.1 – 2026-12-31
 
 The crate's code is that of 0.10.0; there is nothing to do when upgrading.
